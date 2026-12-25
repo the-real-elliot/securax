@@ -102,10 +102,10 @@ export default function HomePage() {
     <div className="min-h-screen bg-[#060709] text-[#eceff4] aegis-grid-bg">
       {/* Top Bar */}
       <header className="border-b border-[#191f28] bg-[#060709]/90 backdrop-blur">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-4">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-6">
           <SecuraxCompactBrand subtitle="CENTRAL SECURITY INFRASTRUCTURE API v2" />
 
-          <nav className="flex items-center gap-4 text-xs">
+          <nav className="flex flex-wrap items-center gap-2.5 text-xs sm:gap-4">
             <Link
               href="/docs"
               className="flex items-center gap-1.5 rounded border border-[#232a36] bg-[#0d1016] px-3 py-1.5 text-[#d0d7e2] transition hover:border-[#353f50]"

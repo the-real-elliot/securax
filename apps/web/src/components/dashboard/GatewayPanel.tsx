@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Activity, Play, ShieldAlert, Zap } from 'lucide-react';
 import { DecisionBadge } from '@/components/StatusBadge';
 import { apiFetch, getApiBase } from '@/lib/api';
@@ -22,9 +22,13 @@ export function GatewayPanel({
   const [result, setResult] = useState<Record<string, unknown> | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [apiBase, setApiBase] = useState('http://localhost:4000');
+
+  useEffect(() => {
+    setApiBase(getApiBase());
+  }, []);
 
   const selectedProject = data.projects.find((p) => p.id === (projectId || data.projects[0]?.id));
-  const apiBase = getApiBase();
 
   async function runInspection(e: React.FormEvent) {
     e.preventDefault();
@@ -99,7 +103,7 @@ export function GatewayPanel({
             <div className="font-mono-tech text-[11px] uppercase tracking-[0.14em] text-[#667085]">
               INLINE REVERSE PROXY ENDPOINT
             </div>
-            <div className="mt-1.5 flex items-center gap-2 font-mono-tech text-xs text-[#eceff4]">
+            <div className="mt-1.5 flex items-center gap-2 break-all font-mono-tech text-xs text-[#eceff4]">
               <span>{apiBase}/gateway/{selectedProject?.slug ?? '<project-slug>'}/*</span>
             </div>
             <p className="mt-1 text-xs text-[#98a2b3]">

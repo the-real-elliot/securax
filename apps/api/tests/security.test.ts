@@ -643,4 +643,66 @@ describe('AEGIS Central Security Infrastructure API & Gateway', () => {
     expect(csvRes.statusCode).toBe(200);
     expect(csvRes.body).toContain('Timestamp,Incident ID,Domain');
   });
+
+  it('rejects untrusted CORS origins cleanly without HTTP 500, preserves explicit sourceIp on /gateway/inspect, and clears session cookie on logout', async () => {
+    // 1. Disallowed external Origin must not cause HTTP 500 crash; LAN origin must be accepted
+    const blockedCors = await app.inject({
+      method: 'GET',
+      url: '/health',
+      headers: { origin: 'https://evil.example.com' },
+    });
+    expect(blockedCors.statusCode).toBe(200);
+    expect(blockedCors.headers['access-control-allow-origin']).toBeUndefined();
+
+    const lanCors = await app.inject({
+      method: 'GET',
+      url: '/health',
+      headers: { origin: 'http://192.168.1.38:3000' },
+    });
+    expect(lanCors.statusCode).toBe(200);
+    expect(lanCors.headers['access-control-allow-origin']).toBe('http://192.168.1.38:3000');
+
+    // 2. Register tenant and verify explicit client sourceIp is recorded on /api/v1/gateway/inspect
+    const reg = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/register',
+      payload: {
+        organizationName: 'Source IP QA Org',
+        ownerEmail: 'qa-ip@securax.test',
+        ownerName: 'QA Engineer',
+        password: 'StrongPassword!2026',
+      },
+    });
+    expect(reg.statusCode).toBe(201);
+    const { token, project } = reg.json();
+
+    const inspectRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/gateway/inspect',
+      headers: { authorization: `Bearer ${token}` },
+      payload: {
+        projectId: project.id,
+        method: 'GET',
+        path: '/api/v1/health',
+        sourceIp: '198.51.100.25',
+      },
+    });
+    expect(inspectRes.statusCode).toBe(200);
+    expect(inspectRes.json().sanitizedIp).toBe('198.51.100.25');
+
+    const reqList = await app.inject({
+      method: 'GET',
+      url: '/api/v1/gateway/requests',
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(reqList.json().requests[0].source_ip).toBe('198.51.100.25');
+
+    // 3. Logout clears HttpOnly session cookie cleanly
+    const logoutRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/logout',
+    });
+    expect(logoutRes.statusCode).toBe(200);
+    expect(String(logoutRes.headers['set-cookie'] ?? '')).toContain('aegis_session=');
+  });
 });

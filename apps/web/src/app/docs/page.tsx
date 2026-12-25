@@ -1,51 +1,26 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, BookOpen, Terminal } from 'lucide-react';
+import { ArrowLeft, BookOpen, Check, Copy, Terminal } from 'lucide-react';
 import { SecuraxCompactBrand } from '@/components/SecuraxLogo';
 import { getApiBase } from '@/lib/api';
 
 export default function DocsPage() {
-  const apiBase = getApiBase();
+  const [apiBase, setApiBase] = useState('http://localhost:4000');
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
-  return (
-    <div className="min-h-screen bg-[#060709] text-[#eceff4]">
-      <header className="border-b border-[#191f28] bg-[#060709]">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-4">
-          <SecuraxCompactBrand subtitle="DEVELOPER INTEGRATION & API v1 REFERENCE" />
-          <Link
-            href="/dashboard"
-            className="flex items-center gap-1.5 rounded border border-[#232a36] bg-[#0d1016] px-3 py-1.5 text-xs text-[#d0d7e2] hover:border-[#353f50]"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            Back to Console
-          </Link>
-        </div>
-      </header>
+  useEffect(() => {
+    setApiBase(getApiBase());
+  }, []);
 
-      <main className="mx-auto max-w-6xl space-y-8 px-6 py-10">
-        <section className="rounded-xl border border-[#1d232d] bg-[#0b0d12] p-6">
-          <div className="flex items-center gap-2 font-mono-tech text-xs text-[#e5484d]">
-            <Terminal className="h-4 w-4" />
-            1. UNIFIED AUTHENTICATION & REQUEST SIGNING
-          </div>
-          <p className="mt-2 text-sm text-[#98a2b3]">
-            Connect any website, backend, database audit forwarder, cloud collector, or AI agent with
-            one central API credential (<code className="font-mono-tech text-[#eceff4]">X-Aegis-Key: ag_live_...</code>).
-            Optionally enable HMAC-SHA256 request signing with replay protection (<code className="font-mono-tech text-[#eceff4]">X-Aegis-Signature</code>,{' '}
-            <code className="font-mono-tech text-[#eceff4]">X-Aegis-Timestamp</code>,{' '}
-            <code className="font-mono-tech text-[#eceff4]">X-Aegis-Nonce</code>).
-          </p>
-        </section>
+  function copySnippet(key: string, text: string) {
+    navigator.clipboard.writeText(text).catch(() => undefined);
+    setCopiedKey(key);
+    setTimeout(() => setCopiedKey(null), 1800);
+  }
 
-        <section className="rounded-xl border border-[#1d232d] bg-[#0b0d12] p-6">
-          <div className="flex items-center gap-2 font-mono-tech text-xs text-[#30a46c]">
-            <BookOpen className="h-4 w-4" />
-            2. TYPESCRIPT / NODE.JS SDK & INLINE MIDDLEWARE (@aegis/sdk)
-          </div>
-          <pre className="mt-3 overflow-x-auto rounded-lg border border-[#1a2029] bg-[#060709] p-4 font-mono-tech text-xs text-[#d0d7e2]">
-{`import express from 'express';
+  const tsSnippet = `import express from 'express';
 import { AegisClient } from '@aegis/sdk';
 
 const aegis = new AegisClient({
@@ -71,16 +46,9 @@ const guard = await aegis.guardAgentExecution({
 });
 if (!guard.allowed) {
   throw new Error(\`Blocked by AEGIS: \${guard.reason}\`);
-}`}
-          </pre>
-        </section>
+}`;
 
-        <section className="rounded-xl border border-[#1d232d] bg-[#0b0d12] p-6">
-          <div className="font-mono-tech text-xs text-[#eceff4]">
-            3. NGINX INLINE REVERSE PROXY CONFIGURATION
-          </div>
-          <pre className="mt-3 overflow-x-auto rounded-lg border border-[#1a2029] bg-[#060709] p-4 font-mono-tech text-xs text-[#d0d7e2]">
-{`location / {
+  const nginxSnippet = `location / {
     proxy_set_header X-Original-URL "";
     proxy_set_header X-User-Role "";
     proxy_set_header X-Admin "";
@@ -88,16 +56,9 @@ if (!guard.allowed) {
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_set_header X-Aegis-Key "ag_live_your_central_key";
     proxy_pass ${apiBase}/gateway/<your-project-slug>$request_uri;
-}`}
-          </pre>
-        </section>
+}`;
 
-        <section className="rounded-xl border border-[#1d232d] bg-[#0b0d12] p-6">
-          <div className="font-mono-tech text-xs text-[#eceff4]">
-            4. PYTHON SDK & OPENTELEMETRY INGESTION
-          </div>
-          <pre className="mt-3 overflow-x-auto rounded-lg border border-[#1a2029] bg-[#060709] p-4 font-mono-tech text-xs text-[#d0d7e2]">
-{`# Python (sdks/python/aegis_sdk.py)
+  const pythonSnippet = `# Python (sdks/python/aegis_sdk.py)
 from aegis_sdk import AegisClient
 
 aegis = AegisClient(base_url="${apiBase}", api_key="ag_live_...", project_id="prj_...")
@@ -112,7 +73,93 @@ aegis.ingest_event({
 })
 
 # OpenTelemetry OTLP/JSON Collector Endpoint:
-# POST ${apiBase}/api/v1/telemetry/otlp  (Header: X-Aegis-Key: ag_live_...)`}
+# POST ${apiBase}/api/v1/telemetry/otlp  (Header: X-Aegis-Key: ag_live_...)`;
+
+  return (
+    <div className="min-h-screen bg-[#060709] text-[#eceff4]">
+      <header className="border-b border-[#191f28] bg-[#060709]">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-6">
+          <SecuraxCompactBrand subtitle="DEVELOPER INTEGRATION & API v1 REFERENCE" />
+          <Link
+            href="/dashboard"
+            className="flex shrink-0 items-center gap-1.5 rounded border border-[#232a36] bg-[#0d1016] px-3 py-1.5 text-xs text-[#d0d7e2] hover:border-[#353f50]"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Back to Console
+          </Link>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-6xl space-y-8 px-4 py-8 sm:px-6 sm:py-10">
+        <section className="rounded-xl border border-[#1d232d] bg-[#0b0d12] p-5 sm:p-6">
+          <div className="flex items-center gap-2 font-mono-tech text-xs text-[#e5484d]">
+            <Terminal className="h-4 w-4" />
+            1. UNIFIED AUTHENTICATION & REQUEST SIGNING
+          </div>
+          <p className="mt-2 text-sm text-[#98a2b3]">
+            Connect any website, backend, database audit forwarder, cloud collector, or AI agent with
+            one central API credential (<code className="font-mono-tech text-[#eceff4]">X-Aegis-Key: ag_live_...</code>).
+            Optionally enable HMAC-SHA256 request signing with replay protection (<code className="font-mono-tech text-[#eceff4]">X-Aegis-Signature</code>,{' '}
+            <code className="font-mono-tech text-[#eceff4]">X-Aegis-Timestamp</code>,{' '}
+            <code className="font-mono-tech text-[#eceff4]">X-Aegis-Nonce</code>).
+          </p>
+        </section>
+
+        <section className="rounded-xl border border-[#1d232d] bg-[#0b0d12] p-5 sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 font-mono-tech text-xs text-[#30a46c]">
+              <BookOpen className="h-4 w-4" />
+              2. TYPESCRIPT / NODE.JS SDK & INLINE MIDDLEWARE (@aegis/sdk)
+            </div>
+            <button
+              type="button"
+              onClick={() => copySnippet('ts', tsSnippet)}
+              className="flex items-center gap-1 rounded border border-[#232a36] bg-[#10141b] px-2.5 py-1 font-mono-tech text-[11px] text-[#d0d7e2] hover:border-[#3b4659]"
+            >
+              {copiedKey === 'ts' ? <Check className="h-3 w-3 text-[#30a46c]" /> : <Copy className="h-3 w-3" />}
+              {copiedKey === 'ts' ? 'Copied' : 'Copy'}
+            </button>
+          </div>
+          <pre className="mt-3 overflow-x-auto rounded-lg border border-[#1a2029] bg-[#060709] p-4 font-mono-tech text-xs text-[#d0d7e2]">
+            {tsSnippet}
+          </pre>
+        </section>
+
+        <section className="rounded-xl border border-[#1d232d] bg-[#0b0d12] p-5 sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="font-mono-tech text-xs text-[#eceff4]">
+              3. NGINX INLINE REVERSE PROXY CONFIGURATION
+            </div>
+            <button
+              type="button"
+              onClick={() => copySnippet('nginx', nginxSnippet)}
+              className="flex items-center gap-1 rounded border border-[#232a36] bg-[#10141b] px-2.5 py-1 font-mono-tech text-[11px] text-[#d0d7e2] hover:border-[#3b4659]"
+            >
+              {copiedKey === 'nginx' ? <Check className="h-3 w-3 text-[#30a46c]" /> : <Copy className="h-3 w-3" />}
+              {copiedKey === 'nginx' ? 'Copied' : 'Copy'}
+            </button>
+          </div>
+          <pre className="mt-3 overflow-x-auto rounded-lg border border-[#1a2029] bg-[#060709] p-4 font-mono-tech text-xs text-[#d0d7e2]">
+            {nginxSnippet}
+          </pre>
+        </section>
+
+        <section className="rounded-xl border border-[#1d232d] bg-[#0b0d12] p-5 sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="font-mono-tech text-xs text-[#eceff4]">
+              4. PYTHON SDK & OPENTELEMETRY INGESTION
+            </div>
+            <button
+              type="button"
+              onClick={() => copySnippet('python', pythonSnippet)}
+              className="flex items-center gap-1 rounded border border-[#232a36] bg-[#10141b] px-2.5 py-1 font-mono-tech text-[11px] text-[#d0d7e2] hover:border-[#3b4659]"
+            >
+              {copiedKey === 'python' ? <Check className="h-3 w-3 text-[#30a46c]" /> : <Copy className="h-3 w-3" />}
+              {copiedKey === 'python' ? 'Copied' : 'Copy'}
+            </button>
+          </div>
+          <pre className="mt-3 overflow-x-auto rounded-lg border border-[#1a2029] bg-[#060709] p-4 font-mono-tech text-xs text-[#d0d7e2]">
+            {pythonSnippet}
           </pre>
         </section>
 

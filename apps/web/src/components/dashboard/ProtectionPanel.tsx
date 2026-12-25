@@ -14,6 +14,7 @@ export function ProtectionPanel({
   onRefresh: () => Promise<void>;
 }) {
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [policyName, setPolicyName] = useState('');
   const [policyDomain, setPolicyDomain] = useState('all');
   const [policyDecision, setPolicyDecision] = useState('BLOCK');
@@ -26,12 +27,15 @@ export function ProtectionPanel({
 
   async function updateOrgSettings(patch: Record<string, unknown>) {
     setBusy(true);
+    setError(null);
     try {
       await apiFetch('/api/v1/org/security-settings', {
         method: 'PATCH',
         body: JSON.stringify(patch),
       });
       await onRefresh();
+    } catch (err) {
+      setError((err as Error).message);
     } finally {
       setBusy(false);
     }
@@ -39,9 +43,12 @@ export function ProtectionPanel({
 
   async function approveRemediation(id: string) {
     setBusy(true);
+    setError(null);
     try {
       await apiFetch(`/api/v1/remediations/${id}/approve`, { method: 'POST', body: '{}' });
       await onRefresh();
+    } catch (err) {
+      setError((err as Error).message);
     } finally {
       setBusy(false);
     }
@@ -49,9 +56,12 @@ export function ProtectionPanel({
 
   async function rollbackRemediation(id: string) {
     setBusy(true);
+    setError(null);
     try {
       await apiFetch(`/api/v1/remediations/${id}/rollback`, { method: 'POST', body: '{}' });
       await onRefresh();
+    } catch (err) {
+      setError((err as Error).message);
     } finally {
       setBusy(false);
     }
@@ -59,9 +69,12 @@ export function ProtectionPanel({
 
   async function releaseRestriction(id: string) {
     setBusy(true);
+    setError(null);
     try {
       await apiFetch(`/api/v1/restrictions/${id}`, { method: 'DELETE' });
       await onRefresh();
+    } catch (err) {
+      setError((err as Error).message);
     } finally {
       setBusy(false);
     }
@@ -69,12 +82,15 @@ export function ProtectionPanel({
 
   async function togglePolicy(id: string, enabled: boolean) {
     setBusy(true);
+    setError(null);
     try {
       await apiFetch(`/api/v1/policies/${id}`, {
         method: 'PATCH',
         body: JSON.stringify({ enabled }),
       });
       await onRefresh();
+    } catch (err) {
+      setError((err as Error).message);
     } finally {
       setBusy(false);
     }
@@ -84,6 +100,7 @@ export function ProtectionPanel({
     e.preventDefault();
     if (!policyName.trim()) return;
     setBusy(true);
+    setError(null);
     try {
       await apiFetch('/api/v1/policies', {
         method: 'POST',
@@ -98,6 +115,8 @@ export function ProtectionPanel({
       });
       setPolicyName('');
       await onRefresh();
+    } catch (err) {
+      setError((err as Error).message);
     } finally {
       setBusy(false);
     }
@@ -105,6 +124,11 @@ export function ProtectionPanel({
 
   return (
     <div className="space-y-6">
+      {error && (
+        <div className="rounded-lg border border-[#e5484d]/50 bg-[#e5484d]/10 px-4 py-2.5 text-xs text-[#ff878a]">
+          {error}
+        </div>
+      )}
       {/* Operating Mode & Emergency Shutdown Kill Switch */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         <div className="rounded-xl border border-[#1d232d] bg-[#0b0d12] p-5 lg:col-span-8">

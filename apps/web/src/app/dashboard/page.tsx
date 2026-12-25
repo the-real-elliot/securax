@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -52,6 +52,14 @@ export default function DashboardPage() {
     apiKey: string;
     signingSecret: string;
   } | null>(null);
+  const esRef = useRef<EventSource | null>(null);
+
+  function selectTab(next: TabKey) {
+    setTab(next);
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }
 
   const loadAll = useCallback(async () => {
     try {
@@ -162,6 +170,7 @@ export default function DashboardPage() {
     let es: EventSource | null = null;
     try {
       es = new EventSource(`${getApiBase()}/api/v1/stream`, { withCredentials: true });
+      esRef.current = es;
       es.addEventListener('connected', () => setSseLive(true));
       const refreshOnEvent = () => {
         loadAll();
@@ -184,6 +193,7 @@ export default function DashboardPage() {
     return () => {
       clearInterval(poll);
       es?.close();
+      esRef.current = null;
     };
   }, [data?.organization?.id, loadAll]);
 
@@ -198,9 +208,13 @@ export default function DashboardPage() {
   }
 
   async function logout() {
+    esRef.current?.close();
+    esRef.current = null;
+    setSseLive(false);
     await apiFetch('/api/v1/auth/logout', { method: 'POST', body: '{}' }).catch(() => undefined);
     setStoredToken(null, false);
-    router.push('/');
+    setStoredToken(null, true);
+    router.replace('/');
   }
 
   if (loading || !data) {
@@ -304,12 +318,12 @@ export default function DashboardPage() {
         </div>
 
         {/* Navigation Tabs */}
-        <div className="mx-auto flex max-w-[1440px] gap-1 overflow-x-auto px-5 pb-2.5">
+        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center gap-1.5 px-4 pb-3 sm:px-5">
           {navItems.map((item) => (
             <button
               key={item.key}
-              onClick={() => setTab(item.key)}
-              className={`flex shrink-0 items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium transition ${
+              onClick={() => selectTab(item.key)}
+              className={`flex shrink-0 items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition ${
                 tab === item.key
                   ? 'border-[#e5484d]/50 bg-[#141013] text-[#eceff4]'
                   : 'border-transparent text-[#98a2b3] hover:bg-[#0e1218] hover:text-[#eceff4]'
@@ -327,10 +341,10 @@ export default function DashboardPage() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-[1440px] space-y-6 px-5 py-6">
+      <main className="mx-auto max-w-[1440px] space-y-6 px-4 py-6 sm:px-5">
         {initialKeyBanner && (
           <div className="rounded-xl border border-[#30a46c]/50 bg-[#0d1612] p-4 text-xs">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-mono-tech font-semibold uppercase text-[#46c989]">
                 Central Organization API Credential Provisioned (Save Now)
               </span>
@@ -342,8 +356,10 @@ export default function DashboardPage() {
               </button>
             </div>
             <div className="mt-2 grid grid-cols-1 gap-2 font-mono-tech text-[11px] text-[#eceff4] md:grid-cols-2">
-              <div>X-Aegis-Key: {initialKeyBanner.apiKey}</div>
-              <div>HMAC Signing Secret: {initialKeyBanner.signingSecret}</div>
+              <div className="min-w-0 break-all">X-Aegis-Key: {initialKeyBanner.apiKey}</div>
+              <div className="min-w-0 break-all">
+                HMAC Signing Secret: {initialKeyBanner.signingSecret}
+              </div>
             </div>
           </div>
         )}
@@ -403,7 +419,7 @@ export default function DashboardPage() {
                     Recent Gateway Decisions
                   </span>
                   <button
-                    onClick={() => setTab('gateway')}
+                    onClick={() => selectTab('gateway')}
                     className="text-xs text-[#98a2b3] hover:text-[#eceff4]"
                   >
                     Open Gateway →
@@ -442,7 +458,7 @@ export default function DashboardPage() {
                     Active AI Analyst Incidents
                   </span>
                   <button
-                    onClick={() => setTab('analyst')}
+                    onClick={() => selectTab('analyst')}
                     className="text-xs text-[#98a2b3] hover:text-[#eceff4]"
                   >
                     Investigate →

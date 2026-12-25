@@ -169,8 +169,8 @@ export function InfrastructurePanel({
             New Scoped Central Credential Issued (Copy Now — Shown Once)
           </div>
           <div className="mt-2 space-y-1 font-mono-tech text-[11px] text-[#eceff4]">
-            <div>API Key: {newKeyRaw.apiKey}</div>
-            <div>HMAC Signing Secret: {newKeyRaw.signingSecret}</div>
+            <div className="break-all">API Key: {newKeyRaw.apiKey}</div>
+            <div className="break-all">HMAC Signing Secret: {newKeyRaw.signingSecret}</div>
           </div>
         </div>
       )}

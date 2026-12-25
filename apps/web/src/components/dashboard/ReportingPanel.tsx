@@ -16,6 +16,7 @@ export function ReportingPanel({
   const [reportType, setReportType] = useState('daily');
   const [deliverToChannels, setDeliverToChannels] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   // Channel form
   const [chName, setChName] = useState('');
@@ -26,12 +27,15 @@ export function ReportingPanel({
   async function generateReport(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
+    setError(null);
     try {
       await apiFetch('/api/v1/reports', {
         method: 'POST',
         body: JSON.stringify({ reportType, deliverToChannels }),
       });
       await onRefresh();
+    } catch (err) {
+      setError((err as Error).message);
     } finally {
       setBusy(false);
     }
@@ -40,6 +44,7 @@ export function ReportingPanel({
   async function addChannel(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
+    setError(null);
     try {
       const config =
         chType === 'google_sheets'
@@ -61,6 +66,8 @@ export function ReportingPanel({
       setChName('');
       setChTarget('');
       await onRefresh();
+    } catch (err) {
+      setError((err as Error).message);
     } finally {
       setBusy(false);
     }
@@ -68,34 +75,51 @@ export function ReportingPanel({
 
   async function testChannel(id: string) {
     setBusy(true);
+    setError(null);
     try {
       await apiFetch(`/api/v1/notifications/channels/${id}/test`, {
         method: 'POST',
         body: '{}',
       });
       await onRefresh();
+    } catch (err) {
+      setError((err as Error).message);
     } finally {
       setBusy(false);
     }
   }
 
   async function downloadWithAuth(path: string, filename: string) {
-    const token = getStoredToken(false);
-    const res = await fetch(`${getApiBase()}${path}`, {
-      headers: token ? { authorization: `Bearer ${token}` } : {},
-      credentials: 'include',
-    });
-    const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    a.click();
-    URL.revokeObjectURL(url);
+    setError(null);
+    try {
+      const token = getStoredToken(false);
+      const res = await fetch(`${getApiBase()}${path}`, {
+        headers: token ? { authorization: `Bearer ${token}` } : {},
+        credentials: 'include',
+      });
+      if (!res.ok) {
+        const text = await res.text();
+        throw new Error(`Export failed (${res.status}): ${text}`);
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setError((err as Error).message);
+    }
   }
 
   return (
     <div className="space-y-6">
+      {error && (
+        <div className="rounded-lg border border-[#e5484d]/50 bg-[#e5484d]/10 px-4 py-2.5 text-xs text-[#ff878a]">
+          {error}
+        </div>
+      )}
       {/* External Provider Connection Transparency */}
       <div className="rounded-xl border border-[#1d232d] bg-[#0b0d12] p-5">
         <div className="mb-3 font-mono-tech text-xs uppercase tracking-wider text-[#eceff4]">

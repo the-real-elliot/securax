@@ -22,6 +22,7 @@ export function TelemetryPanel({
     JSON.stringify({ query: 'SELECT * FROM customer_records', rowsRead: 35000 }, null, 2)
   );
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const filteredEvents =
     domainFilter === 'all'
@@ -31,6 +32,7 @@ export function TelemetryPanel({
   async function ingestCustomEvent(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
+    setError(null);
     try {
       const attrs = attrsJson.trim() ? JSON.parse(attrsJson) : {};
       await apiFetch('/api/v1/telemetry/ingest', {
@@ -45,6 +47,8 @@ export function TelemetryPanel({
         }),
       });
       await onRefresh();
+    } catch (err) {
+      setError((err as Error).message);
     } finally {
       setBusy(false);
     }
@@ -52,6 +56,11 @@ export function TelemetryPanel({
 
   return (
     <div className="space-y-6">
+      {error && (
+        <div className="rounded-lg border border-[#e5484d]/50 bg-[#e5484d]/10 px-4 py-2.5 text-xs text-[#ff878a]">
+          {error}
+        </div>
+      )}
       {/* Telemetry Ingest Form */}
       <form
         onSubmit={ingestCustomEvent}
@@ -105,10 +114,10 @@ export function TelemetryPanel({
         </div>
         <div className="mt-3 flex flex-col gap-3 md:flex-row">
           <textarea
-            rows={2}
+            rows={4}
             value={attrsJson}
             onChange={(e) => setAttrsJson(e.target.value)}
-            className="flex-1 rounded border border-[#232a36] bg-[#07090d] px-3 py-2 font-mono-tech text-xs text-[#eceff4]"
+            className="min-h-[96px] flex-1 rounded border border-[#232a36] bg-[#07090d] px-3 py-2 font-mono-tech text-xs text-[#eceff4]"
           />
           <button
             disabled={busy}

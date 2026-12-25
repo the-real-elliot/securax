@@ -122,7 +122,7 @@ export class SecurityGatewayService {
     }
 
     const { sanitizedIp, spoofedHeadersStripped } = this.resolveClientIp(
-      input.directSocketIp ?? input.sourceIp ?? '127.0.0.1',
+      input.sourceIp ?? input.directSocketIp ?? '127.0.0.1',
       normalizedHeaders,
       trustedCidrs
     );

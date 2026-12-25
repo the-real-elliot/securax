@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   Activity,
@@ -10,10 +10,11 @@ import {
   Cpu,
   Lock,
   LogOut,
+  Radio,
 } from 'lucide-react';
 import { SecuraxCompactBrand } from '@/components/SecuraxLogo';
 import { IntegrationBadge, SeverityBadge } from '@/components/StatusBadge';
-import { apiFetch, getStoredToken, setStoredToken } from '@/lib/api';
+import { apiFetch, getApiBase, getStoredToken, setStoredToken } from '@/lib/api';
 
 interface PlatformBundle {
   overview: {
@@ -43,9 +44,14 @@ export default function PlatformConsolePage() {
   const [authed, setAuthed] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [sseLive, setSseLive] = useState(false);
   const [data, setData] = useState<PlatformBundle | null>(null);
+  const esRef = useRef<EventSource | null>(null);
+  const loadingRef = useRef(false);
 
   const loadPlatform = useCallback(async () => {
+    if (loadingRef.current) return;
+    loadingRef.current = true;
     try {
       const [overview, orgs, incidents, jobs, deliveries, auditLogs] = await Promise.all([
         apiFetch<PlatformBundle['overview']>('/api/v1/platform/overview', { platform: true }),
@@ -80,14 +86,56 @@ export default function PlatformConsolePage() {
       if (getStoredToken(true)) {
         setError((err as Error).message);
       }
+    } finally {
+      loadingRef.current = false;
     }
   }, []);
 
   useEffect(() => {
     if (getStoredToken(true)) {
       loadPlatform();
+    } else {
+      apiFetch<{ user?: { role: string } }>('/api/v1/auth/me', { platform: true })
+        .then((me) => {
+          if (me.user?.role === 'platform_owner') {
+            loadPlatform();
+          }
+        })
+        .catch(() => undefined);
     }
   }, [loadPlatform]);
+
+  useEffect(() => {
+    if (!authed) return;
+    let es: EventSource | null = null;
+    try {
+      es = new EventSource(`${getApiBase()}/api/v1/platform/stream`, { withCredentials: true });
+      esRef.current = es;
+      es.addEventListener('connected', () => setSseLive(true));
+      const refreshOnEvent = () => {
+        loadPlatform();
+      };
+      es.addEventListener('gateway_decision', refreshOnEvent);
+      es.addEventListener('incident_updated', refreshOnEvent);
+      es.addEventListener('remediation_updated', refreshOnEvent);
+      es.addEventListener('notification_delivery', refreshOnEvent);
+      es.addEventListener('scan_completed', refreshOnEvent);
+      es.addEventListener('automation_sweep', refreshOnEvent);
+      es.onerror = () => setSseLive(false);
+    } catch {
+      setSseLive(false);
+    }
+
+    const poll = setInterval(() => {
+      loadPlatform();
+    }, 10_000);
+
+    return () => {
+      clearInterval(poll);
+      es?.close();
+      esRef.current = null;
+    };
+  }, [authed, loadPlatform]);
 
   async function handlePlatformLogin(e: React.FormEvent) {
     e.preventDefault();
@@ -113,20 +161,31 @@ export default function PlatformConsolePage() {
 
   async function toggleOrgStatus(orgId: string, currentStatus: string) {
     setBusy(true);
+    setError(null);
     try {
       await apiFetch(`/api/v1/platform/organizations/${orgId}`, {
         method: 'PATCH',
         platform: true,
         body: JSON.stringify({ status: currentStatus === 'active' ? 'suspended' : 'active' }),
       });
+      loadingRef.current = false;
       await loadPlatform();
+    } catch (err) {
+      setError((err as Error).message);
     } finally {
       setBusy(false);
     }
   }
 
-  function logout() {
+  async function logout() {
+    esRef.current?.close();
+    esRef.current = null;
+    setSseLive(false);
+    await apiFetch('/api/v1/auth/logout', { method: 'POST', platform: true, body: '{}' }).catch(
+      () => undefined
+    );
     setStoredToken(null, true);
+    setStoredToken(null, false);
     setAuthed(false);
     setData(null);
   }
@@ -199,19 +258,25 @@ export default function PlatformConsolePage() {
   return (
     <div className="min-h-screen bg-[#060709] text-[#eceff4]">
       <header className="border-b border-[#191f28] bg-[#060709]">
-        <div className="mx-auto flex max-w-[1440px] items-center justify-between px-6 py-4">
-          <SecuraxCompactBrand subtitle="PLATFORM OWNER ADMINISTRATION CONSOLE · MULTI-TENANT CONTROL" />
+        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-6">
+          <div className="flex flex-wrap items-center gap-3">
+            <SecuraxCompactBrand subtitle="PLATFORM OWNER ADMINISTRATION CONSOLE · MULTI-TENANT CONTROL" />
+            <span className="flex items-center gap-1 rounded border border-[#1d232d] bg-[#0b0d12] px-2 py-1 font-mono-tech text-[10px] text-[#98a2b3]">
+              <Radio className={`h-2.5 w-2.5 ${sseLive ? 'text-[#30a46c]' : 'text-[#667085]'}`} />
+              {sseLive ? 'SSE LIVE' : 'SYNC'}
+            </span>
+          </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5">
             <button
               onClick={() => loadPlatform()}
-              className="rounded border border-[#232a36] bg-[#0d1016] px-3 py-1.5 text-xs text-[#d0d7e2]"
+              className="rounded border border-[#232a36] bg-[#0d1016] px-3 py-1.5 text-xs text-[#d0d7e2] hover:border-[#374254]"
             >
               Refresh Metrics
             </button>
             <button
               onClick={logout}
-              className="flex items-center gap-1 rounded border border-[#232a36] bg-[#0d1016] px-3 py-1.5 text-xs text-[#98a2b3] hover:text-[#eceff4]"
+              className="flex items-center gap-1 rounded border border-[#232a36] bg-[#0d1016] px-3 py-1.5 text-xs text-[#98a2b3] hover:border-[#e5484d]/40 hover:text-[#eceff4]"
             >
               <LogOut className="h-3.5 w-3.5" />
               Sign Out
@@ -220,7 +285,12 @@ export default function PlatformConsolePage() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-[1440px] space-y-6 px-6 py-6">
+      <main className="mx-auto max-w-[1440px] space-y-6 px-4 py-6 sm:px-6">
+        {error && (
+          <div className="rounded-lg border border-[#e5484d]/50 bg-[#e5484d]/10 px-4 py-2.5 text-xs text-[#ff878a]">
+            {error}
+          </div>
+        )}
         {/* Global Health Metrics */}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <div className="rounded-xl border border-[#1d232d] bg-[#0b0d12] p-4">

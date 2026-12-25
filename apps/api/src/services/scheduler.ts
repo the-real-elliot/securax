@@ -134,62 +134,48 @@ export class AutomationSchedulerService {
     }
   ): void {
     const existing = this.reporting.listChannels(orgId);
-    if (
-      settings.ownerAlertEmail &&
-      !existing.some((c) => c.channelType === 'email' && c.name === 'Owner Auto-Report Email')
-    ) {
-      this.reporting.configureChannel({
-        orgId,
-        name: 'Owner Auto-Report Email',
-        channelType: 'email',
-        enabled: true,
-        minSeverity: 'high',
-        reportSchedule: 'daily',
-        config: { to: settings.ownerAlertEmail },
+    const upsertOwnerChannel = (
+      channelType: 'email' | 'sms' | 'whatsapp' | 'google_sheets',
+      name: string,
+      minSeverity: 'high' | 'critical' | 'medium',
+      reportSchedule: 'daily' | 'realtime',
+      config: Record<string, string>
+    ) => {
+      const found = existing.find((c) => c.channelType === channelType && c.name === name);
+      if (!found) {
+        this.reporting.configureChannel({
+          orgId,
+          name,
+          channelType,
+          enabled: true,
+          minSeverity,
+          reportSchedule,
+          config,
+        });
+      } else {
+        this.db
+          .prepare(`UPDATE notification_channels SET config_json = ?, enabled = 1 WHERE id = ? AND org_id = ?`)
+          .run(JSON.stringify(config), found.id, orgId);
+      }
+    };
+
+    if (settings.ownerAlertEmail) {
+      upsertOwnerChannel('email', 'Owner Auto-Report Email', 'high', 'daily', {
+        to: settings.ownerAlertEmail,
       });
     }
-    if (
-      settings.ownerAlertPhone &&
-      !existing.some((c) => c.channelType === 'sms' && c.name === 'Owner Critical SMS')
-    ) {
-      this.reporting.configureChannel({
-        orgId,
-        name: 'Owner Critical SMS',
-        channelType: 'sms',
-        enabled: true,
-        minSeverity: 'critical',
-        reportSchedule: 'realtime',
-        config: { toPhone: settings.ownerAlertPhone },
+    if (settings.ownerAlertPhone) {
+      upsertOwnerChannel('sms', 'Owner Critical SMS', 'critical', 'realtime', {
+        toPhone: settings.ownerAlertPhone,
+      });
+      upsertOwnerChannel('whatsapp', 'Owner Critical WhatsApp', 'critical', 'realtime', {
+        toPhone: settings.ownerAlertPhone,
       });
     }
-    if (
-      settings.ownerAlertPhone &&
-      !existing.some((c) => c.channelType === 'whatsapp' && c.name === 'Owner Critical WhatsApp')
-    ) {
-      this.reporting.configureChannel({
-        orgId,
-        name: 'Owner Critical WhatsApp',
-        channelType: 'whatsapp',
-        enabled: true,
-        minSeverity: 'critical',
-        reportSchedule: 'realtime',
-        config: { toPhone: settings.ownerAlertPhone },
-      });
-    }
-    if (
-      settings.googleSpreadsheetId &&
-      !existing.some(
-        (c) => c.channelType === 'google_sheets' && c.name === 'Owner Incident Spreadsheet'
-      )
-    ) {
-      this.reporting.configureChannel({
-        orgId,
-        name: 'Owner Incident Spreadsheet',
-        channelType: 'google_sheets',
-        enabled: true,
-        minSeverity: 'medium',
-        reportSchedule: 'realtime',
-        config: { spreadsheetId: settings.googleSpreadsheetId, sheetName: 'Incidents' },
+    if (settings.googleSpreadsheetId) {
+      upsertOwnerChannel('google_sheets', 'Owner Incident Spreadsheet', 'medium', 'realtime', {
+        spreadsheetId: settings.googleSpreadsheetId,
+        sheetName: 'Incidents',
       });
     }
   }
@@ -203,12 +189,16 @@ export class AutomationSchedulerService {
         .all() as Array<{ id: string }>;
 
       for (const org of orgs) {
-        const cfg = this.getSettings(org.id);
-        if (!cfg.monitor24x7Enabled) continue;
+        try {
+          const cfg = this.getSettings(org.id);
+          if (!cfg.monitor24x7Enabled) continue;
 
-        const lastMs = cfg.lastSweepAt ? Date.parse(cfg.lastSweepAt) : 0;
-        if (Date.now() - lastMs >= cfg.scanIntervalMinutes * 60_000) {
-          await this.runOrgSweepNow(org.id, 'scheduled_24x7');
+          const lastMs = cfg.lastSweepAt ? Date.parse(cfg.lastSweepAt) : 0;
+          if (Date.now() - lastMs >= cfg.scanIntervalMinutes * 60_000) {
+            await this.runOrgSweepNow(org.id, 'scheduled_24x7');
+          }
+        } catch (err) {
+          console.error(`[SECURAX Scheduler] Sweep failed for org ${org.id}:`, (err as Error).message);
         }
       }
     } finally {

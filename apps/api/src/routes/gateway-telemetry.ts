@@ -30,7 +30,7 @@ export function registerGatewayAndTelemetryRoutes(
         query: body.query,
         headers: body.headers,
         body: body.body,
-        sourceIp: body.sourceIp ?? req.ip,
+        sourceIp: body.sourceIp,
         directSocketIp: req.ip,
         actorId: body.actorId,
         actorRole: body.actorRole,

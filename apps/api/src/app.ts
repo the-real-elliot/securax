@@ -127,7 +127,7 @@ export async function buildApp(
       if (isAllowedFrontendOrigin(origin, config)) {
         return cb(null, true);
       }
-      cb(new Error('CORS origin not allowed'), false);
+      cb(null, false);
     },
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],

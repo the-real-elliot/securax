@@ -610,7 +610,12 @@ export class AuthService {
   }
 
   clearSessionCookie(reply: FastifyReply): void {
-    reply.clearCookie('aegis_session', { path: '/' });
+    reply.clearCookie('aegis_session', {
+      path: '/',
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: this.config.cookieSecure,
+    });
   }
 
   private scopesForRole(role: Role): ApiKeyScope[] {

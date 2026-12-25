@@ -17,15 +17,19 @@ export function AnalystPanel({
   const [busy, setBusy] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [escalateMsg, setEscalateMsg] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   const selected =
     data.incidents.find((i) => i.id === selectedId) ?? data.incidents[0] ?? null;
 
   async function verifyIncident(id: string) {
     setBusy(true);
+    setError(null);
     try {
       await apiFetch(`/api/v1/incidents/${id}/verify`, { method: 'POST', body: '{}' });
       await onRefresh();
+    } catch (err) {
+      setError((err as Error).message);
     } finally {
       setBusy(false);
     }
@@ -34,6 +38,7 @@ export function AnalystPanel({
   async function escalateToOwner(id: string) {
     setBusy(true);
     setEscalateMsg(null);
+    setError(null);
     try {
       const res = await apiFetch<{ deliveries: Array<{ channelType: string; status: string }> }>(
         `/api/v1/incidents/${id}/escalate`,
@@ -45,6 +50,8 @@ export function AnalystPanel({
           : `Escalation processed across ${res.deliveries.length} channel(s): ${res.deliveries.map((d) => `${d.channelType}=${d.status}`).join(', ')}`
       );
       await onRefresh();
+    } catch (err) {
+      setError((err as Error).message);
     } finally {
       setBusy(false);
     }
@@ -52,19 +59,28 @@ export function AnalystPanel({
 
   async function markStatus(id: string, status: string) {
     setBusy(true);
+    setError(null);
     try {
       await apiFetch(`/api/v1/incidents/${id}/status`, {
         method: 'PATCH',
         body: JSON.stringify({ status }),
       });
       await onRefresh();
+    } catch (err) {
+      setError((err as Error).message);
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+    <div className="space-y-4">
+      {error && (
+        <div className="rounded-lg border border-[#e5484d]/50 bg-[#e5484d]/10 px-4 py-2.5 text-xs text-[#ff878a]">
+          {error}
+        </div>
+      )}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
       {/* Incident Queue */}
       <div className="rounded-xl border border-[#1d232d] bg-[#0b0d12] p-4 lg:col-span-5">
         <div className="mb-3 flex items-center justify-between border-b border-[#181d25] pb-3">
@@ -302,6 +318,7 @@ export function AnalystPanel({
             </div>
           </div>
         )}
+      </div>
       </div>
     </div>
   );

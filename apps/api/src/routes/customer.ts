@@ -794,14 +794,20 @@ export function registerCustomerRoutes(app: FastifyInstance, services: AegisServ
       'Access-Control-Allow-Credentials': 'true',
       Vary: 'Origin',
     });
-    reply.raw.write(`event: connected\ndata: ${JSON.stringify({ orgId: ctx.orgId })}\n\n`);
+    const writeEvent = (chunk: string) => {
+      if (!reply.raw.destroyed && !reply.raw.writableEnded) {
+        reply.raw.write(chunk);
+      }
+    };
+
+    writeEvent(`event: connected\ndata: ${JSON.stringify({ orgId: ctx.orgId })}\n\n`);
 
     const unsubscribe = securityEventBus.subscribeOrg(ctx.orgId!, (evt) => {
-      reply.raw.write(`event: ${evt.type}\ndata: ${JSON.stringify(evt)}\n\n`);
+      writeEvent(`event: ${evt.type}\ndata: ${JSON.stringify(evt)}\n\n`);
     });
 
     const keepalive = setInterval(() => {
-      reply.raw.write(': keepalive\n\n');
+      writeEvent(': keepalive\n\n');
     }, 15_000);
 
     req.raw.on('close', () => {
