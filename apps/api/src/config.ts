@@ -48,6 +48,8 @@ export interface AegisConfig {
   gatewaySigningSecret: string;
   cookieSecure: boolean;
   frontendUrl: string;
+  allowedOrigins: Set<string>;
+  allowLanOrigins: boolean;
   trustedProxyIps: Set<string>;
   allowLocalUpstreams: boolean;
   platformOwnerEmail: string;
@@ -89,23 +91,45 @@ export function loadConfig(overrides: Partial<AegisConfig> = {}): AegisConfig {
       .filter(Boolean)
   );
 
+  const frontendUrl = process.env.AEGIS_FRONTEND_URL ?? 'http://localhost:3000';
+  const allowedOriginsRaw = process.env.AEGIS_ALLOWED_ORIGINS ?? '';
+  const allowedOrigins = new Set(
+    [frontendUrl, ...allowedOriginsRaw.split(',')]
+      .map((s) => s.trim())
+      .filter(Boolean)
+  );
+  const nodeEnv = process.env.NODE_ENV ?? 'development';
+
+  const platformOwnerPassword = process.env.AEGIS_PLATFORM_OWNER_PASSWORD ?? 'admin123';
+  if (
+    nodeEnv === 'production' &&
+    overrides.platformOwnerPassword === undefined &&
+    (platformOwnerPassword === 'admin123' || platformOwnerPassword.length < 12)
+  ) {
+    throw new Error(
+      'Insecure AEGIS_PLATFORM_OWNER_PASSWORD rejected in production (must set >=12 chars in env)'
+    );
+  }
+
   const base: AegisConfig = {
     port: Number(process.env.PORT ?? 4000),
     host: process.env.HOST ?? '0.0.0.0',
-    nodeEnv: process.env.NODE_ENV ?? 'development',
+    nodeEnv,
     databaseUrl: process.env.DATABASE_URL?.trim() || null,
     pgDataDir: process.env.AEGIS_PG_DATA_DIR?.trim() || resolve(process.cwd(), 'data/pgdata'),
     masterSecret: requireOrEphemeralSecret('AEGIS_MASTER_SECRET'),
     jwtSecret: requireOrEphemeralSecret('AEGIS_JWT_SECRET'),
     gatewaySigningSecret: requireOrEphemeralSecret('AEGIS_GATEWAY_SIGNING_SECRET'),
-    cookieSecure: process.env.AEGIS_COOKIE_SECURE === 'true',
-    frontendUrl: process.env.AEGIS_FRONTEND_URL ?? 'http://localhost:3000',
+    cookieSecure: process.env.AEGIS_COOKIE_SECURE === 'true' || nodeEnv === 'production',
+    frontendUrl,
+    allowedOrigins,
+    allowLanOrigins: process.env.AEGIS_ALLOW_LAN_ORIGINS === 'true' || nodeEnv !== 'production',
     trustedProxyIps,
     allowLocalUpstreams:
       process.env.AEGIS_ALLOW_LOCAL_UPSTREAMS === 'true' ||
-      process.env.NODE_ENV !== 'production',
+      nodeEnv !== 'production',
     platformOwnerEmail: process.env.AEGIS_PLATFORM_OWNER_EMAIL ?? 'admin@securax.io',
-    platformOwnerPassword: process.env.AEGIS_PLATFORM_OWNER_PASSWORD ?? 'admin123',
+    platformOwnerPassword,
     geminiApiKey: process.env.GEMINI_API_KEY?.trim() || null,
     aiEnvKeys: {
       openai: process.env.OPENAI_API_KEY?.trim() || null,

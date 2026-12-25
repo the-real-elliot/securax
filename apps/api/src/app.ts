@@ -101,12 +101,33 @@ export async function buildApp(
     bodyLimit: 2 * 1024 * 1024, // 2 MB limit
   });
 
-  // Security headers on every API response
-  app.addHook('onSend', async (_req, reply, payload) => {
+  // Security headers on every API response (skip forcing default-src 'none' CSP on reverse-proxied /gateway web traffic)
+  app.addHook('onSend', async (req, reply, payload) => {
+    const isProxiedGateway = req.url.startsWith('/gateway/');
     reply.header('X-Content-Type-Options', 'nosniff');
-    reply.header('X-Frame-Options', 'DENY');
-    reply.header('Referrer-Policy', 'strict-origin-when-cross-origin');
+    if (!reply.hasHeader('x-frame-options')) {
+      reply.header('X-Frame-Options', 'DENY');
+    }
+    if (!reply.hasHeader('referrer-policy')) {
+      reply.header('Referrer-Policy', 'strict-origin-when-cross-origin');
+    }
     reply.header('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    if (!isProxiedGateway && !reply.hasHeader('content-security-policy')) {
+      reply.header('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'");
+    }
+    if (!isProxiedGateway) {
+      reply.header('Cross-Origin-Resource-Policy', 'same-site');
+    }
+    if (config.nodeEnv === 'production') {
+      reply.header('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
+    if (
+      req.url.startsWith('/api/v1/auth') ||
+      req.url.startsWith('/api/v1/keys') ||
+      req.url.includes('/ai-providers')
+    ) {
+      reply.header('Cache-Control', 'no-store');
+    }
     return payload;
   });
 

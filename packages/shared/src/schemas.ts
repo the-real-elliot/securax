@@ -81,7 +81,7 @@ export const CreateAssetSchema = z.object({
   ]),
   identifier: z.string().min(1).max(160),
   endpointOrHost: z.string().max(300).optional().nullable(),
-  metadata: z.record(z.unknown()).default({}),
+  metadata: z.record(z.string(), z.unknown()).default({}),
 });
 
 export const CreateApiKeySchema = z.object({
@@ -110,8 +110,8 @@ export const GatewayInspectRequestSchema = z.object({
   projectId: z.string().optional(),
   method: z.string().min(1).max(16).default('GET'),
   path: z.string().min(1).max(2048).default('/'),
-  query: z.record(z.union([z.string(), z.array(z.string())])).optional().default({}),
-  headers: z.record(z.string()).optional().default({}),
+  query: z.record(z.string(), z.union([z.string(), z.array(z.string())])).optional().default({}),
+  headers: z.record(z.string(), z.string()).optional().default({}),
   body: z.unknown().optional(),
   sourceIp: z.string().max(128).optional(),
   actorId: z.string().max(160).optional().nullable(),
@@ -145,7 +145,7 @@ export const IngestEventItemSchema = z.object({
     .enum(['success', 'failure', 'blocked', 'challenged', 'throttled', 'unknown'])
     .default('unknown'),
   rawSummary: z.string().max(8000).default(''),
-  attributes: z.record(z.unknown()).default({}),
+  attributes: z.record(z.string(), z.unknown()).default({}),
   timestamp: z.string().optional(),
 });
 
@@ -179,7 +179,7 @@ export const CreatePolicyRuleSchema = z.object({
     'ai_tool_restriction',
     'data_leakage',
   ]),
-  conditionConfig: z.record(z.unknown()).default({}),
+  conditionConfig: z.record(z.string(), z.unknown()).default({}),
   decision: PolicyDecisionSchema,
   autoAction: z
     .enum([
@@ -215,7 +215,7 @@ export const NotificationChannelConfigSchema = z.object({
   enabled: z.boolean().default(true),
   minSeverity: z.enum(['critical', 'high', 'medium', 'low', 'info']).default('high'),
   reportSchedule: z.enum(['realtime', 'daily', 'weekly', 'monthly', 'manual']).default('realtime'),
-  config: z.record(z.unknown()).default({}),
+  config: z.record(z.string(), z.unknown()).default({}),
 });
 
 export const CreateTeamMemberSchema = z.object({
@@ -292,4 +292,20 @@ export const UpdateAiProviderKeySchema = z.object({
   baseUrl: z.string().max(512).optional().nullable(),
   priority: z.number().int().min(1).max(1000).optional(),
   enabled: z.boolean().optional(),
+});
+
+export const UpdatePolicyRuleSchema = z.object({
+  enabled: z.boolean().optional(),
+  decision: PolicyDecisionSchema.optional(),
+  priority: z.number().int().min(1).max(1000).optional(),
+  name: z.string().min(2).max(120).optional(),
+});
+
+export const UpdateIncidentStatusSchema = z.object({
+  status: z.enum(['open', 'investigating', 'mitigated', 'resolved', 'false_positive']),
+});
+
+export const UpdatePlatformOrgSchema = z.object({
+  status: z.enum(['active', 'suspended']).optional(),
+  emergencyShutdown: z.boolean().optional(),
 });

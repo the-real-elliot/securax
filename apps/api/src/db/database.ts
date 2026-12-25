@@ -330,6 +330,11 @@ async function migrateSchema(db: AegisDatabase): Promise<void> {
       expires_at BIGINT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS revoked_sessions (
+      jti TEXT PRIMARY KEY,
+      expires_at BIGINT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS incidents (
       id TEXT PRIMARY KEY,
       org_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,

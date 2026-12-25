@@ -185,6 +185,26 @@ export interface NormalizedSecurityEvent {
   ingestedAt: string;
 }
 
+export interface DetectionRuleDefinition {
+  ruleId: string;
+  version: string;
+  domain: SecurityDomain;
+  category: string;
+  title: string;
+  description: string;
+  severity: Severity;
+  defaultConfidence: number;
+  mitreAttackId: string;
+  mitreTactic: string;
+  owaspTop10: string | null;
+  owaspApiTop10: string | null;
+  owaspLlmTop10: string | null;
+  recommendedDecision: PolicyDecision;
+  recommendedAction: RemediationActionType;
+  falsePositiveNotes: string;
+  enabled: boolean;
+}
+
 export interface DetectionFinding {
   id: string;
   orgId: string;
@@ -192,10 +212,12 @@ export interface DetectionFinding {
   eventId: string;
   domain: SecurityDomain;
   ruleId: string;
+  ruleVersion?: string;
   category: string;
   title: string;
   severity: Severity;
   confidence: number;
+  mitreAttackId?: string | null;
   mitreTactic: string | null;
   owaspCategory: string | null;
   evidence: Record<string, unknown>;
@@ -365,6 +387,8 @@ export interface GatewayInspectionResult {
   findings: DetectionFinding[];
   sanitizedIp: string;
   spoofedHeadersStripped: string[];
+  canonicalPath?: string;
+  effectiveMethod?: string;
   rateLimitRemaining: number;
   rateLimitResetMs: number;
   signedContextHeader: string;

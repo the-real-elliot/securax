@@ -1,5 +1,9 @@
 import type { FastifyInstance } from 'fastify';
-import { CreateAiProviderKeySchema, UpdateAiProviderKeySchema } from '@aegis/shared';
+import {
+  CreateAiProviderKeySchema,
+  UpdateAiProviderKeySchema,
+  UpdatePlatformOrgSchema,
+} from '@aegis/shared';
 import type { AegisServices } from '../app.js';
 import { securityEventBus } from '../lib/events-bus.js';
 import { isAllowedFrontendOrigin } from '../lib/origin.js';
@@ -88,7 +92,7 @@ export function registerPlatformRoutes(app: FastifyInstance, services: AegisServ
   app.patch('/api/v1/platform/organizations/:orgId', async (req, reply) => {
     const ctx = await auth.requirePlatformOwner(req);
     const { orgId } = req.params as { orgId: string };
-    const body = (req.body ?? {}) as { status?: 'active' | 'suspended'; emergencyShutdown?: boolean };
+    const body = UpdatePlatformOrgSchema.parse(req.body ?? {});
 
     const existing = await db.get<Record<string, unknown>>(
       `SELECT * FROM organizations WHERE id = $1`,

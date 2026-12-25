@@ -69,11 +69,22 @@ export class TelemetryService {
     private readonly queue: BackgroundJobQueue
   ) {}
 
-  async resolveProjectId(orgId: string, explicitProjectId?: string | null): Promise<string> {
-    if (explicitProjectId) {
+  async resolveProjectId(
+    orgId: string,
+    explicitProjectId?: string | null,
+    scopedProjectId?: string | null
+  ): Promise<string> {
+    if (scopedProjectId && explicitProjectId && explicitProjectId !== scopedProjectId) {
+      throw Object.assign(
+        new Error('API key is restricted to a single project and cannot access another project'),
+        { statusCode: 403 }
+      );
+    }
+    const targetProjectId = scopedProjectId ?? explicitProjectId;
+    if (targetProjectId) {
       const proj = await this.db.get<{ id: string }>(
         `SELECT id FROM projects WHERE id = $1 AND org_id = $2`,
-        [explicitProjectId, orgId]
+        [targetProjectId, orgId]
       );
       if (!proj) {
         throw Object.assign(new Error('Project not found in organization'), { statusCode: 404 });

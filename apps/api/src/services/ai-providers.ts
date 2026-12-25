@@ -2,7 +2,7 @@ import type { AiLlmProvider, AiProviderKeyRecord } from '@aegis/shared';
 import type { AegisConfig } from '../config.js';
 import type { AegisDatabase } from '../db/database.js';
 import { decryptSecret, encryptSecret, generateId } from '../lib/crypto.js';
-import { validateOutboundUrl } from '../lib/ssrf.js';
+import { validateOutboundUrl, ssrfSafeFetch } from '../lib/ssrf.js';
 
 export type ResolvedAiProvider = Exclude<AiLlmProvider, 'auto'>;
 
@@ -567,6 +567,7 @@ export class AiProviderService {
   }): Promise<string> {
     const ssrf = await validateOutboundUrl(params.baseUrl, {
       allowLocalLoopback: this.config.allowLocalUpstreams,
+      forbiddenLocalPorts: [this.config.port],
     });
     if (!ssrf.safe) {
       throw new Error(`Blocked outbound AI URL: ${ssrf.reason}`);
@@ -578,17 +579,21 @@ export class AiProviderService {
 
     if (apiFormat === 'gemini_generate_content') {
       const endpoint = `${base}/models/${encodeURIComponent(params.model)}:generateContent?key=${encodeURIComponent(params.apiKey)}`;
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          contents: [
-            { role: 'user', parts: [{ text: `${params.systemPrompt}\n\n${params.userPrompt}` }] },
-          ],
-          generationConfig: { responseMimeType: 'application/json', temperature: 0.1 },
-        }),
-        signal: AbortSignal.timeout(params.timeoutMs),
-      });
+      const res = await ssrfSafeFetch(
+        endpoint,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            contents: [
+              { role: 'user', parts: [{ text: `${params.systemPrompt}\n\n${params.userPrompt}` }] },
+            ],
+            generationConfig: { responseMimeType: 'application/json', temperature: 0.1 },
+          }),
+          signal: AbortSignal.timeout(params.timeoutMs),
+        },
+        { allowLocalLoopback: this.config.allowLocalUpstreams, allowRedirects: false }
+      );
       if (!res.ok) {
         const errBody = await res.text();
         throw new Error(`Gemini HTTP ${res.status}: ${errBody.slice(0, 180)}`);
@@ -603,22 +608,26 @@ export class AiProviderService {
 
     if (apiFormat === 'anthropic_messages') {
       const endpoint = base.endsWith('/messages') ? base : `${base}/messages`;
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          'x-api-key': params.apiKey,
-          'anthropic-version': '2023-06-01',
+      const res = await ssrfSafeFetch(
+        endpoint,
+        {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'x-api-key': params.apiKey,
+            'anthropic-version': '2023-06-01',
+          },
+          body: JSON.stringify({
+            model: params.model,
+            max_tokens: 900,
+            temperature: 0.1,
+            system: params.systemPrompt,
+            messages: [{ role: 'user', content: params.userPrompt }],
+          }),
+          signal: AbortSignal.timeout(params.timeoutMs),
         },
-        body: JSON.stringify({
-          model: params.model,
-          max_tokens: 900,
-          temperature: 0.1,
-          system: params.systemPrompt,
-          messages: [{ role: 'user', content: params.userPrompt }],
-        }),
-        signal: AbortSignal.timeout(params.timeoutMs),
-      });
+        { allowLocalLoopback: this.config.allowLocalUpstreams, allowRedirects: false }
+      );
       if (!res.ok) {
         const errBody = await res.text();
         throw new Error(`Anthropic HTTP ${res.status}: ${errBody.slice(0, 180)}`);
@@ -643,19 +652,23 @@ export class AiProviderService {
       headers.authorization = `Bearer ${params.apiKey}`;
     }
 
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        model: params.model,
-        temperature: 0.1,
-        messages: [
-          { role: 'system', content: params.systemPrompt },
-          { role: 'user', content: params.userPrompt },
-        ],
-      }),
-      signal: AbortSignal.timeout(params.timeoutMs),
-    });
+    const res = await ssrfSafeFetch(
+      endpoint,
+      {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          model: params.model,
+          temperature: 0.1,
+          messages: [
+            { role: 'system', content: params.systemPrompt },
+            { role: 'user', content: params.userPrompt },
+          ],
+        }),
+        signal: AbortSignal.timeout(params.timeoutMs),
+      },
+      { allowLocalLoopback: this.config.allowLocalUpstreams, allowRedirects: false }
+    );
     if (!res.ok) {
       const errBody = await res.text();
       throw new Error(`${catalog?.name ?? params.provider} HTTP ${res.status}: ${errBody.slice(0, 180)}`);

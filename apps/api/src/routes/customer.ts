@@ -13,7 +13,9 @@ import {
   TriggerVulnerabilityScanSchema,
   UpdateAiProviderKeySchema,
   UpdateAutomationSettingsSchema,
+  UpdateIncidentStatusSchema,
   UpdateOrgSecuritySettingsSchema,
+  UpdatePolicyRuleSchema,
   UpdateProjectSchema,
 } from '@aegis/shared';
 import type { AegisServices } from '../app.js';
@@ -59,7 +61,8 @@ export function registerCustomerRoutes(app: FastifyInstance, services: AegisServ
     return reply.send(result);
   });
 
-  app.post('/api/v1/auth/logout', async (_req, reply) => {
+  app.post('/api/v1/auth/logout', async (req, reply) => {
+    await auth.revokeSessionFromRequest(req);
     auth.clearSessionCookie(reply);
     return reply.send({ ok: true });
   });
@@ -414,6 +417,15 @@ export function registerCustomerRoutes(app: FastifyInstance, services: AegisServ
     const ctx = await auth.authenticateRequest(req);
     auth.requireRole(ctx, ['owner', 'admin']);
     const body = CreateApiKeySchema.parse(req.body);
+    if (body.projectId) {
+      const ownedProj = await db.get<{ id: string }>(
+        `SELECT id FROM projects WHERE id = $1 AND org_id = $2`,
+        [body.projectId, ctx.orgId]
+      );
+      if (!ownedProj) {
+        return reply.code(404).send({ error: 'Project not found in organization' });
+      }
+    }
 
     const created = await auth.createApiKey({
       orgId: ctx.orgId!,
@@ -458,14 +470,19 @@ export function registerCustomerRoutes(app: FastifyInstance, services: AegisServ
   // --- INCIDENTS & AI SECURITY ANALYST ---
   app.get('/api/v1/incidents', async (req) => {
     const ctx = await auth.authenticateRequest(req, { requiredScope: 'incidents:read' });
-    return { incidents: await analyst.listIncidents(ctx.orgId!) };
+    const list = await analyst.listIncidents(ctx.orgId!);
+    return {
+      incidents: ctx.projectId ? list.filter((i) => i.projectId === ctx.projectId) : list,
+    };
   });
 
   app.get('/api/v1/incidents/:id', async (req, reply) => {
     const ctx = await auth.authenticateRequest(req, { requiredScope: 'incidents:read' });
     const { id } = req.params as { id: string };
     const incident = await analyst.getIncident(ctx.orgId!, id);
-    if (!incident) return reply.code(404).send({ error: 'Incident not found' });
+    if (!incident || (ctx.projectId && incident.projectId !== ctx.projectId)) {
+      return reply.code(404).send({ error: 'Incident not found' });
+    }
     const remediations = await db.all<Record<string, unknown>>(
       `SELECT * FROM remediations WHERE incident_id = $1 AND org_id = $2`,
       [id, ctx.orgId]
@@ -489,11 +506,7 @@ export function registerCustomerRoutes(app: FastifyInstance, services: AegisServ
     const ctx = await auth.authenticateRequest(req, { requiredScope: 'incidents:write' });
     if (ctx.kind === 'user') auth.requireRole(ctx, ['owner', 'admin', 'analyst']);
     const { id } = req.params as { id: string };
-    const { status } = (req.body ?? {}) as { status?: string };
-    const allowed = ['open', 'investigating', 'mitigated', 'resolved', 'false_positive'];
-    if (!status || !allowed.includes(status)) {
-      return reply.code(400).send({ error: 'Invalid status' });
-    }
+    const { status } = UpdateIncidentStatusSchema.parse(req.body ?? {});
     const now = new Date().toISOString();
     const res = await db.run(
       `UPDATE incidents SET status = $1, updated_at = $2 WHERE id = $3 AND org_id = $4`,
@@ -519,6 +532,15 @@ export function registerCustomerRoutes(app: FastifyInstance, services: AegisServ
     const ctx = await auth.authenticateRequest(req, { requiredScope: 'policies:write' });
     if (ctx.kind === 'user') auth.requireRole(ctx, ['owner', 'admin', 'analyst']);
     const body = CreatePolicyRuleSchema.parse(req.body);
+    if (body.projectId) {
+      const ownedProj = await db.get<{ id: string }>(
+        `SELECT id FROM projects WHERE id = $1 AND org_id = $2`,
+        [body.projectId, ctx.orgId]
+      );
+      if (!ownedProj) {
+        return reply.code(404).send({ error: 'Project not found in organization' });
+      }
+    }
     const id = generateId('pol');
     const now = new Date().toISOString();
     await db.run(
@@ -564,7 +586,7 @@ export function registerCustomerRoutes(app: FastifyInstance, services: AegisServ
     const ctx = await auth.authenticateRequest(req, { requiredScope: 'policies:write' });
     if (ctx.kind === 'user') auth.requireRole(ctx, ['owner', 'admin', 'analyst']);
     const { id } = req.params as { id: string };
-    const body = (req.body ?? {}) as { enabled?: boolean; decision?: string };
+    const body = UpdatePolicyRuleSchema.parse(req.body ?? {});
     const existing = await db.get<Record<string, unknown>>(
       `SELECT * FROM security_policies WHERE id = $1 AND org_id = $2`,
       [id, ctx.orgId]
@@ -572,10 +594,12 @@ export function registerCustomerRoutes(app: FastifyInstance, services: AegisServ
     if (!existing) return reply.code(404).send({ error: 'Policy not found' });
 
     await db.run(
-      `UPDATE security_policies SET enabled = $1, decision = $2 WHERE id = $3 AND org_id = $4`,
+      `UPDATE security_policies SET enabled = $1, decision = $2, priority = $3, name = $4 WHERE id = $5 AND org_id = $6`,
       [
         body.enabled !== undefined ? (body.enabled ? 1 : 0) : Number(existing.enabled),
         String(body.decision ?? existing.decision),
+        body.priority ?? Number(existing.priority),
+        body.name ?? String(existing.name),
         id,
         ctx.orgId,
       ]
@@ -648,6 +672,15 @@ export function registerCustomerRoutes(app: FastifyInstance, services: AegisServ
     const ctx = await auth.authenticateRequest(req, { requiredScope: 'reports:write' });
     if (ctx.kind === 'user') auth.requireRole(ctx, ['owner', 'admin', 'analyst']);
     const body = GenerateReportSchema.parse(req.body);
+    if (body.projectId) {
+      const ownedProj = await db.get<{ id: string }>(
+        `SELECT id FROM projects WHERE id = $1 AND org_id = $2`,
+        [body.projectId, ctx.orgId]
+      );
+      if (!ownedProj) {
+        return reply.code(404).send({ error: 'Project not found in organization' });
+      }
+    }
     const report = await reporting.generateReport({
       orgId: ctx.orgId!,
       projectId: body.projectId ?? null,
@@ -687,6 +720,11 @@ export function registerCustomerRoutes(app: FastifyInstance, services: AegisServ
     const ctx = await auth.authenticateRequest(req, { requiredScope: 'incidents:write' });
     if (ctx.kind === 'user') auth.requireRole(ctx, ['owner', 'admin', 'analyst']);
     const body = TriggerVulnerabilityScanSchema.parse(req.body ?? {});
+    const resolvedProjectId = await services.telemetry.resolveProjectId(
+      ctx.orgId!,
+      body.projectId ?? null,
+      ctx.projectId
+    );
     if (body.targetUrl) {
       const ssrf = await validateOutboundUrl(body.targetUrl, {
         allowLocalLoopback: config.allowLocalUpstreams,
@@ -697,7 +735,7 @@ export function registerCustomerRoutes(app: FastifyInstance, services: AegisServ
     }
     const scan = await scanner.runScan({
       orgId: ctx.orgId!,
-      projectId: body.projectId,
+      projectId: resolvedProjectId,
       targetUrl: body.targetUrl ?? undefined,
       scanMode: 'manual_full_sweep',
       includeActiveHttpChecks: body.includeActiveHttpChecks,

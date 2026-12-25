@@ -83,6 +83,7 @@ export function signSessionToken(
 ): string {
   const now = Math.floor(Date.now() / 1000);
   const fullPayload = {
+    jti: randomBytes(12).toString('hex'),
     ...payload,
     iat: now,
     exp: now + ttlSeconds,

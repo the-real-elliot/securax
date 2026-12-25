@@ -4,6 +4,7 @@ import {
   IngestTelemetryBatchSchema,
 } from '@aegis/shared';
 import type { AegisServices } from '../app.js';
+import { getRuleLibrarySummary } from '../services/rule-library.js';
 
 export function registerGatewayAndTelemetryRoutes(
   app: FastifyInstance,
@@ -17,7 +18,8 @@ export function registerGatewayAndTelemetryRoutes(
     const body = GatewayInspectRequestSchema.parse(req.body);
     const projectId = await telemetry.resolveProjectId(
       ctx.orgId!,
-      body.projectId ?? ctx.projectId
+      body.projectId ?? null,
+      ctx.projectId
     );
 
     const result = await gateway.inspectRequest(
@@ -91,11 +93,22 @@ export function registerGatewayAndTelemetryRoutes(
   });
 
   // --- PASSIVE INFRASTRUCTURE TELEMETRY INGESTION ---
-  app.post('/api/v1/telemetry/ingest', async (req) => {
+  app.post('/api/v1/telemetry/ingest', async (req, reply) => {
     const ctx = await auth.authenticateRequest(req, { requiredScope: 'telemetry:ingest' });
     const parsed = IngestTelemetryBatchSchema.parse(req.body);
     const items = 'events' in parsed ? parsed.events : [parsed];
-    const defaultProj = ('projectId' in parsed ? parsed.projectId : undefined) ?? ctx.projectId ?? undefined;
+    const requestedDefaultProj = 'projectId' in parsed ? parsed.projectId : undefined;
+    if (ctx.projectId) {
+      if (
+        (requestedDefaultProj && requestedDefaultProj !== ctx.projectId) ||
+        items.some((it) => it.projectId && it.projectId !== ctx.projectId)
+      ) {
+        return reply.code(403).send({
+          error: 'API key is restricted to a single project and cannot ingest events for another project',
+        });
+      }
+    }
+    const defaultProj = ctx.projectId ?? requestedDefaultProj;
 
     const result = await telemetry.ingestEvents(ctx.orgId!, defaultProj, items, {
       syncAnalyze: true,
@@ -143,6 +156,11 @@ export function registerGatewayAndTelemetryRoutes(
   app.get('/api/v1/detections', async (req) => {
     const ctx = await auth.authenticateRequest(req);
     return { findings: await telemetry.listFindings(ctx.orgId!) };
+  });
+
+  app.get('/api/v1/detection/rules', async (req) => {
+    await auth.authenticateRequest(req, { allowPlatformOwner: true, requireOrg: false });
+    return getRuleLibrarySummary();
   });
 
   // --- LIVE VERIFICATION PROBE (Sends real payloads through the real gateway + telemetry pipeline) ---

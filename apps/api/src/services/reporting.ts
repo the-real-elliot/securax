@@ -14,7 +14,7 @@ import {
   hmacSha256Hex,
 } from '../lib/crypto.js';
 import { securityEventBus } from '../lib/events-bus.js';
-import { validateOutboundUrl } from '../lib/ssrf.js';
+import { validateOutboundUrl, ssrfSafeFetch } from '../lib/ssrf.js';
 import type { AiProviderService } from './ai-providers.js';
 import type { RiskScoringService } from './scoring.js';
 import { buildXlsxWorkbook } from './xlsx.js';
@@ -494,12 +494,16 @@ export class ReportingAndNotificationService {
               headers['x-aegis-timestamp'] = now;
               headers['x-aegis-webhook-signature'] = hmacSha256Hex(secret, `${now}.${bodyStr}`);
             }
-            const res = await fetch(targetUrl, {
-              method: 'POST',
-              headers,
-              body: bodyStr,
-              signal: AbortSignal.timeout(5000),
-            });
+            const res = await ssrfSafeFetch(
+              targetUrl,
+              {
+                method: 'POST',
+                headers,
+                body: bodyStr,
+                signal: AbortSignal.timeout(5000),
+              },
+              { allowLocalLoopback: this.config.allowLocalUpstreams, allowRedirects: false }
+            );
             httpStatus = res.status;
             if (res.ok) {
               status = 'delivered';
@@ -785,7 +789,12 @@ export class ReportingAndNotificationService {
       'Overall Security Score',
     ].join(',');
 
-    const escapeCsv = (val: unknown) => `"${String(val ?? '').replace(/"/g, '""')}"`;
+    const escapeCsv = (val: unknown) => {
+      const raw = String(val ?? '');
+      // CWE-1236: Neutralize spreadsheet formula injection prefixes (=, +, -, @, tab, CR)
+      const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+      return `"${safe.replace(/"/g, '""')}"`;
+    };
 
     const lines = rows.map((r) =>
       [

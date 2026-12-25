@@ -68,10 +68,15 @@ cp .env.example .env
 npm run dev
 ```
 
-## Verification & Automated Tests
+## Verification, Security Reports & Automated Tests
+
+- **Threat Detection Engine & Accuracy Benchmark (`100%` Precision / `100%` Recall on Controlled Corpus)**: [DETECTION_ENGINE_BENCHMARK.md](file:///c:/Users/Rexzi/Downloads/project%20new/docs/DETECTION_ENGINE_BENCHMARK.md)
+- **Hardened Inline Security Gateway & Limitations**: [GATEWAY_HARDENING_REPORT.md](file:///c:/Users/Rexzi/Downloads/project%20new/docs/GATEWAY_HARDENING_REPORT.md)
+- **SECURAX Self-Security Penetration Test & Retest Report (`0` Supply-Chain Vulnerabilities)**: [SELF_PENTEST_REPORT.md](file:///c:/Users/Rexzi/Downloads/project%20new/docs/SELF_PENTEST_REPORT.md)
 
 ```bash
 npm run build
 npm run typecheck
 npm test
+npm audit
 ```

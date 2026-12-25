@@ -31,6 +31,8 @@ export interface AuthContext {
 }
 
 export class AuthService {
+  private readonly loginFailures = new Map<string, number[]>();
+
   constructor(
     private readonly db: AegisDatabase,
     private readonly config: AegisConfig,
@@ -254,6 +256,28 @@ export class AuthService {
 
   async login(emailInput: string, password: string, sourceIp?: string) {
     const email = emailInput.trim().toLowerCase();
+    const rateKey = `${sourceIp ?? 'unknown'}:${email}`;
+    const nowMs = Date.now();
+    const windowMs = 5 * 60_000;
+    const recentFailures = (this.loginFailures.get(rateKey) ?? []).filter(
+      (t) => nowMs - t < windowMs
+    );
+    if (recentFailures.length >= 10) {
+      await this.audit.record({
+        orgId: null,
+        actorEmail: email,
+        scope: 'platform',
+        action: 'user.login_rate_limited',
+        targetType: 'user',
+        targetId: email,
+        metadata: { attempts5m: recentFailures.length },
+        sourceIp,
+      });
+      throw Object.assign(new Error('Too many failed login attempts. Try again later.'), {
+        statusCode: 429,
+      });
+    }
+
     const user = await this.db.get<{
       id: string;
       org_id: string | null;
@@ -265,8 +289,24 @@ export class AuthService {
     }>(`SELECT * FROM users WHERE email = $1`, [email]);
 
     if (!user || !verifyPassword(password, user.password_hash)) {
+      recentFailures.push(nowMs);
+      if (this.loginFailures.size > 5000) {
+        this.loginFailures.clear();
+      }
+      this.loginFailures.set(rateKey, recentFailures);
+      await this.audit.record({
+        orgId: user?.org_id ?? null,
+        actorUserId: user?.id ?? null,
+        actorEmail: email,
+        scope: user?.role === 'platform_owner' ? 'platform' : 'org',
+        action: 'user.login_failed',
+        targetType: 'user',
+        targetId: user?.id ?? email,
+        sourceIp,
+      });
       throw Object.assign(new Error('Invalid email or password'), { statusCode: 401 });
     }
+    this.loginFailures.delete(rateKey);
     if (user.status !== 'active') {
       throw Object.assign(new Error('User account is suspended'), { statusCode: 403 });
     }
@@ -403,11 +443,21 @@ export class AuthService {
 
     if (!bearerToken && cookieToken && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
       const origin = req.headers.origin;
+      const referer = typeof req.headers.referer === 'string' ? req.headers.referer : '';
+      let refererOrigin: string | undefined;
+      if (referer) {
+        try {
+          refererOrigin = new URL(referer).origin;
+        } catch {
+          throw Object.assign(new Error('CSRF referer validation failed'), { statusCode: 403 });
+        }
+      }
+      const effectiveOrigin = origin ?? refererOrigin;
       const requestedWith = req.headers['x-aegis-csrf'];
-      if (origin && !isAllowedFrontendOrigin(origin, this.config)) {
+      if (effectiveOrigin && !isAllowedFrontendOrigin(effectiveOrigin, this.config)) {
         throw Object.assign(new Error('CSRF origin validation failed'), { statusCode: 403 });
       }
-      if (!origin && !requestedWith && this.config.nodeEnv === 'production') {
+      if (!effectiveOrigin && !requestedWith && this.config.nodeEnv !== 'test') {
         throw Object.assign(new Error('Missing CSRF verification header'), { statusCode: 403 });
       }
     }
@@ -415,6 +465,16 @@ export class AuthService {
     const payload = verifySessionToken(sessionToken, this.config.jwtSecret);
     if (!payload || typeof payload.userId !== 'string' || typeof payload.role !== 'string') {
       throw Object.assign(new Error('Invalid or expired session'), { statusCode: 401 });
+    }
+
+    if (typeof payload.jti === 'string') {
+      const revoked = await this.db.get<{ jti: string }>(
+        `SELECT jti FROM revoked_sessions WHERE jti = $1`,
+        [payload.jti]
+      );
+      if (revoked) {
+        throw Object.assign(new Error('Session has been revoked'), { statusCode: 401 });
+      }
     }
 
     const user = await this.db.get<{
@@ -592,6 +652,27 @@ export class AuthService {
       throw Object.assign(new Error('Platform Owner privilege required'), { statusCode: 403 });
     }
     return auth;
+  }
+
+  async revokeSessionFromRequest(req: FastifyRequest): Promise<void> {
+    const authHeader =
+      typeof req.headers['authorization'] === 'string' ? req.headers['authorization'].trim() : '';
+    const bearerToken = authHeader.toLowerCase().startsWith('bearer ')
+      ? authHeader.slice(7).trim()
+      : '';
+    const cookieToken = req.cookies?.aegis_session ?? '';
+    const token = bearerToken || cookieToken;
+    if (!token || token.startsWith('ag_')) return;
+
+    const payload = verifySessionToken(token, this.config.jwtSecret);
+    if (!payload || typeof payload.jti !== 'string') return;
+    const expMs = typeof payload.exp === 'number' ? payload.exp * 1000 : Date.now() + 86_400_000;
+
+    await this.db.run(
+      `INSERT INTO revoked_sessions (jti, expires_at) VALUES ($1, $2) ON CONFLICT (jti) DO NOTHING`,
+      [payload.jti, expMs]
+    );
+    await this.db.run(`DELETE FROM revoked_sessions WHERE expires_at < $1`, [Date.now()]);
   }
 
   setSessionCookie(reply: FastifyReply, token: string): void {

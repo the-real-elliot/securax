@@ -1,3 +1,5 @@
+import { isIP } from 'node:net';
+import { posix as pathPosix } from 'node:path';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type {
   GatewayInspectionResult,
@@ -14,18 +16,124 @@ import { DetectionEngine, redactSecrets } from './detection.js';
 import type { PolicyAndProtectionService } from './policy.js';
 import type { BackgroundJobQueue } from './queue.js';
 
-const UNTRUSTED_FORWARDING_HEADERS = [
+const UNTRUSTED_FORWARDING_HEADERS = new Set([
   'x-forwarded-for',
   'x-real-ip',
   'forwarded',
+  'x-client-ip',
+  'cf-connecting-ip',
+  'true-client-ip',
+  'x-cluster-client-ip',
   'x-original-url',
   'x-rewrite-url',
   'x-forwarded-host',
+  'x-host',
   'x-user-id',
   'x-user-role',
+  'x-actor-id',
+  'x-actor-role',
+  'x-session-id',
   'x-admin',
   'x-aegis-context',
-];
+  'x-http-method-override',
+  'x-method-override',
+  'x-original-method',
+  'proxy-authorization',
+  'te',
+  'trailer',
+  'upgrade',
+]);
+
+const HOP_BY_HOP_RESPONSE_HEADERS = new Set([
+  'connection',
+  'keep-alive',
+  'transfer-encoding',
+  'te',
+  'trailer',
+  'upgrade',
+  'proxy-authenticate',
+  'proxy-authorization',
+]);
+
+const MAX_RESPONSE_INSPECT_BYTES = 2 * 1024 * 1024;
+
+function ipv4ToInt(ip: string): number | null {
+  const parts = ip.split('.').map(Number);
+  if (parts.length !== 4 || parts.some((n) => Number.isNaN(n) || n < 0 || n > 255)) return null;
+  return (((parts[0] << 24) | (parts[1] << 16) | (parts[2] << 8) | parts[3]) >>> 0);
+}
+
+export function isIpInCidr(ip: string, cidrOrIp: string): boolean {
+  const cleanIp = ip.replace(/^::ffff:/i, '').trim();
+  const entry = cidrOrIp.trim();
+  if (!entry) return false;
+  if (cleanIp === entry || ip === entry) return true;
+
+  const slashIdx = entry.indexOf('/');
+  if (slashIdx === -1) return false;
+
+  const netStr = entry.slice(0, slashIdx).replace(/^::ffff:/i, '').trim();
+  const bits = Number(entry.slice(slashIdx + 1));
+  if (isIP(cleanIp) === 4 && isIP(netStr) === 4 && Number.isInteger(bits) && bits >= 0 && bits <= 32) {
+    const ipInt = ipv4ToInt(cleanIp);
+    const netInt = ipv4ToInt(netStr);
+    if (ipInt === null || netInt === null) return false;
+    const mask = bits === 0 ? 0 : (0xffffffff << (32 - bits)) >>> 0;
+    return (ipInt & mask) === (netInt & mask);
+  }
+  return false;
+}
+
+export function canonicalizeHttpPath(rawPathInput: string): {
+  canonicalPath: string;
+  canonicalWithQuery: string;
+  hasNullByte: boolean;
+  hasDoubleEncoding: boolean;
+  hasPathTraversalPattern: boolean;
+} {
+  const hasNullByte = /\u0000|%00/i.test(rawPathInput);
+  const hasDoubleEncoding = /%25(?:2e|2f|5c|00|3c|3e|27)/i.test(rawPathInput);
+
+  const qIdx = rawPathInput.indexOf('?');
+  const rawPathname = qIdx >= 0 ? rawPathInput.slice(0, qIdx) : rawPathInput;
+  const rawQuery = qIdx >= 0 ? rawPathInput.slice(qIdx) : '';
+
+  const backslashNormalized = rawPathname.replace(/\\/g, '/');
+  let decodedPath = backslashNormalized;
+  for (let i = 0; i < 2; i++) {
+    try {
+      const next = decodeURIComponent(decodedPath);
+      if (next === decodedPath) break;
+      decodedPath = next;
+    } catch {
+      break;
+    }
+  }
+  decodedPath = decodedPath.replace(/\u0000/g, '');
+
+  const hasPathTraversalPattern =
+    /(?:^|\/)\.\.(?:\/|;|$)/.test(backslashNormalized) ||
+    /(?:^|\/)\.\.(?:\/|;|$)/.test(decodedPath) ||
+    /%2e%2e/i.test(rawPathname);
+
+  // Strip matrix/semicolon parameters per segment (e.g. /..;/admin -> /../admin)
+  const segments = decodedPath.split('/').map((seg) => {
+    const semi = seg.indexOf(';');
+    return semi >= 0 ? seg.slice(0, semi) : seg;
+  });
+
+  const rejoined = '/' + segments.filter((s) => s.length > 0).join('/');
+  let normalized = pathPosix.normalize(rejoined);
+  if (!normalized.startsWith('/')) normalized = `/${normalized}`;
+
+  return {
+    canonicalPath: normalized,
+    canonicalWithQuery: `${normalized}${rawQuery}`,
+    hasNullByte,
+    hasDoubleEncoding,
+    hasPathTraversalPattern,
+  };
+}
 
 export interface InspectInput {
   orgId: string;
@@ -44,6 +152,7 @@ export interface InspectInput {
   traceId?: string | null;
   responsePayload?: unknown;
   responseStatusCode?: number;
+  responseHeaders?: Record<string, string>;
   directSocketIp?: string;
 }
 
@@ -57,6 +166,14 @@ export class SecurityGatewayService {
     private readonly queue: BackgroundJobQueue
   ) {}
 
+  private isTrustedProxy(directIp: string, trustedProxyCidrs: string[]): boolean {
+    if (this.config.trustedProxyIps.has(directIp)) return true;
+    for (const cidr of [...this.config.trustedProxyIps, ...trustedProxyCidrs]) {
+      if (isIpInCidr(directIp, cidr)) return true;
+    }
+    return false;
+  }
+
   resolveClientIp(
     directIp: string,
     headers: Record<string, string>,
@@ -67,13 +184,12 @@ export class SecurityGatewayService {
       lowerHeaders[k.toLowerCase()] = v;
     }
 
-    const isTrustedProxy =
-      this.config.trustedProxyIps.has(directIp) || trustedProxyCidrs.includes(directIp);
+    const trustedProxy = this.isTrustedProxy(directIp, trustedProxyCidrs);
 
     const stripped: string[] = [];
     for (const h of UNTRUSTED_FORWARDING_HEADERS) {
       if (h in lowerHeaders) {
-        if ((h === 'x-forwarded-for' || h === 'x-real-ip') && isTrustedProxy) {
+        if ((h === 'x-forwarded-for' || h === 'x-real-ip') && trustedProxy) {
           continue;
         }
         stripped.push(h);
@@ -81,10 +197,19 @@ export class SecurityGatewayService {
     }
 
     let sanitizedIp = directIp || '0.0.0.0';
-    if (isTrustedProxy && lowerHeaders['x-forwarded-for']) {
-      const firstHop = lowerHeaders['x-forwarded-for'].split(',')[0]?.trim();
-      if (firstHop) sanitizedIp = firstHop;
-    } else if (isTrustedProxy && lowerHeaders['x-real-ip']) {
+    if (trustedProxy && lowerHeaders['x-forwarded-for']) {
+      // Right-to-left traversal skipping known trusted proxies defeats client-side leftmost XFF spoofing!
+      const hops = lowerHeaders['x-forwarded-for']
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      for (let i = hops.length - 1; i >= 0; i--) {
+        if (!this.isTrustedProxy(hops[i], trustedProxyCidrs) || i === 0) {
+          sanitizedIp = hops[i];
+          break;
+        }
+      }
+    } else if (trustedProxy && lowerHeaders['x-real-ip']) {
       sanitizedIp = lowerHeaders['x-real-ip'].trim();
     }
 
@@ -135,6 +260,22 @@ export class SecurityGatewayService {
           ).toString()
         : '';
     const fullPath = input.path.includes('?') ? input.path : `${input.path}${queryStr}`;
+    const canon = canonicalizeHttpPath(fullPath);
+
+    const rawMethod = input.method.toUpperCase();
+    const overrideHeader =
+      normalizedHeaders['x-http-method-override'] ??
+      normalizedHeaders['x-method-override'] ??
+      normalizedHeaders['x-original-method'];
+    const effectiveMethod = overrideHeader ? overrideHeader.trim().toUpperCase() : rawMethod;
+
+    const gatewayEvasionAttempt = canon.hasNullByte
+      ? 'null_byte_path_evasion'
+      : canon.hasDoubleEncoding
+        ? 'double_url_encoding_evasion'
+        : overrideHeader && ['GET', 'HEAD'].includes(rawMethod)
+          ? 'http_method_override_tunneling'
+          : null;
 
     const bodyObj =
       typeof input.body === 'object' && input.body !== null
@@ -148,23 +289,32 @@ export class SecurityGatewayService {
       projectId: input.projectId,
       assetId: null,
       sourceType: 'gateway_request',
-      domain: fullPath.startsWith('/ai-agents') || toolName ? 'ai_agent' : fullPath.startsWith('/api') ? 'api' : 'website',
+      domain:
+        canon.canonicalPath.startsWith('/ai-agents') || toolName
+          ? 'ai_agent'
+          : canon.canonicalPath.startsWith('/api')
+            ? 'api'
+            : 'website',
       serviceName: project.name,
       actorId: input.actorId ?? null,
       actorType: input.actorRole === 'ai_agent' ? 'ai_agent' : input.actorId ? 'user' : 'anonymous',
       sessionId: input.sessionId ?? null,
       sourceIp: sanitizedIp,
-      resourceId: fullPath.split('?')[0],
+      resourceId: canon.canonicalPath,
       traceId: input.traceId ?? requestId,
-      method: input.method.toUpperCase(),
+      method: rawMethod,
       path: fullPath,
       statusCode: input.responseStatusCode ?? null,
-      action: `${input.method.toUpperCase()} ${fullPath.split('?')[0]}`,
+      action: `${effectiveMethod} ${canon.canonicalPath}`,
       outcome: 'unknown',
-      rawSummary: `${input.method.toUpperCase()} ${fullPath}`,
+      rawSummary: `${effectiveMethod} ${canon.canonicalWithQuery}`,
       attributes: {
         headers: normalizedHeaders,
+        canonicalPath: canon.canonicalPath,
+        effectiveMethod,
+        gatewayEvasionAttempt,
         body: input.body,
+        query: input.query,
         userAgent: input.userAgent ?? normalizedHeaders['user-agent'] ?? null,
         actorRole: input.actorRole ?? null,
         spoofedHeadersStripped,
@@ -226,8 +376,10 @@ export class SecurityGatewayService {
       inspectResponses: Number(project.inspect_responses) === 1,
       responseBodyText: responseText,
       responseStatusCode: input.responseStatusCode,
+      responseHeaders: input.responseHeaders,
     });
 
+    // Evaluate policy using canonicalized path so dot/slash/matrix tricks never bypass path restrictions
     const evalResult = await this.policy.evaluateGatewayDecision({
       orgId: input.orgId,
       projectId: input.projectId,
@@ -237,7 +389,7 @@ export class SecurityGatewayService {
       sessionId: input.sessionId,
       apiKeyId: input.apiKeyId,
       toolName,
-      path: fullPath.split('?')[0],
+      path: canon.canonicalPath,
     });
 
     const finalOutcome =
@@ -276,8 +428,8 @@ export class SecurityGatewayService {
         requestId,
         input.orgId,
         input.projectId,
-        event.method,
-        event.path,
+        effectiveMethod,
+        canon.canonicalWithQuery,
         sanitizedIp,
         input.actorId ?? null,
         input.sessionId ?? null,
@@ -302,6 +454,7 @@ export class SecurityGatewayService {
       decision: evalResult.decision,
       clientIp: sanitizedIp,
       actorId: input.actorId ?? null,
+      canonicalPath: canon.canonicalPath,
       iat: Date.now(),
     };
     const encodedCtx = Buffer.from(JSON.stringify(contextPayload), 'utf8').toString('base64url');
@@ -315,8 +468,8 @@ export class SecurityGatewayService {
       timestamp: now,
       data: {
         requestId,
-        method: event.method,
-        path: event.path,
+        method: effectiveMethod,
+        path: canon.canonicalWithQuery,
         sourceIp: sanitizedIp,
         decision: evalResult.decision,
         simulatedDecision: evalResult.simulatedDecision,
@@ -348,6 +501,8 @@ export class SecurityGatewayService {
       findings,
       sanitizedIp,
       spoofedHeadersStripped,
+      canonicalPath: canon.canonicalPath,
+      effectiveMethod,
       rateLimitRemaining: evalResult.rateLimitRemaining,
       rateLimitResetMs: evalResult.rateLimitResetMs,
       signedContextHeader,
@@ -377,7 +532,6 @@ export class SecurityGatewayService {
       return;
     }
 
-    // If caller authenticated with API key, enforce tenant match!
     if (params.apiKeyOrgId && params.apiKeyOrgId !== project.org_id) {
       params.reply.code(403).send({ error: 'API key does not belong to target gateway project organization' });
       return;
@@ -390,13 +544,13 @@ export class SecurityGatewayService {
 
     const settings = await this.policy.getEffectiveSettings(project.org_id, project.id);
 
-    // SSRF Validation on configured upstream URL
     const ssrfCheck = await validateOutboundUrl(project.upstream_url, {
       allowLocalLoopback: this.config.allowLocalUpstreams,
+      forbiddenLocalPorts: [this.config.port],
     });
     if (!ssrfCheck.safe || !ssrfCheck.resolvedUrl) {
       params.reply.code(502).send({
-        error: 'Upstream URL rejected by Aegis SSRF Guard',
+        error: 'Upstream URL rejected by SECURAX SSRF Guard',
         reason: ssrfCheck.reason,
       });
       return;
@@ -408,9 +562,23 @@ export class SecurityGatewayService {
       else if (Array.isArray(v)) rawHeaders[k] = v.join(', ');
     }
 
+    // Immediate smuggling guard on raw proxy requests
+    if (rawHeaders['transfer-encoding'] && rawHeaders['content-length']) {
+      params.reply.code(400).send({
+        error: 'Ambiguous HTTP Transfer-Encoding and Content-Length headers rejected (Request Smuggling Guard)',
+      });
+      return;
+    }
+
     const queryIdx = params.req.url.indexOf('?');
     const querySuffix = queryIdx >= 0 ? params.req.url.slice(queryIdx) : '';
     const targetPath = `/${params.upstreamPath.replace(/^\/+/, '')}${querySuffix}`;
+
+    // Never trust unauthenticated external proxy headers claiming admin/actor identity!
+    const isAuthenticatedHop = Boolean(params.apiKeyOrgId);
+    const trustedActorId = isAuthenticatedHop ? (rawHeaders['x-actor-id'] ?? null) : null;
+    const trustedActorRole = isAuthenticatedHop ? (rawHeaders['x-actor-role'] ?? null) : null;
+    const trustedSessionId = isAuthenticatedHop ? (rawHeaders['x-session-id'] ?? null) : null;
 
     let inspection: GatewayInspectionResult;
     try {
@@ -424,25 +592,27 @@ export class SecurityGatewayService {
           headers: rawHeaders,
           body: params.req.body,
           directSocketIp: params.req.ip,
-          actorId: rawHeaders['x-actor-id'] ?? null,
-          actorRole: rawHeaders['x-actor-role'] ?? null,
-          sessionId: rawHeaders['x-session-id'] ?? null,
+          actorId: trustedActorId,
+          actorRole: trustedActorRole,
+          sessionId: trustedSessionId,
           userAgent: rawHeaders['user-agent'] ?? null,
         },
         { syncAnalyze: true }
       );
     } catch (err) {
-      if (settings.failMode === 'fail_open') {
+      if (settings.failMode === 'fail_open' && !settings.emergencyShutdown) {
         inspection = {
           requestId: generateId('req'),
           decision: 'ALLOW',
           simulatedDecision: 'ALLOW',
           operatingMode: settings.operatingMode,
           riskScore: 0,
-          reasons: [`Fail-open fallback: ${(err as Error).message}`],
+          reasons: [`Fail-open fallback activated: ${(err as Error).message}`],
           findings: [],
           sanitizedIp: params.req.ip,
           spoofedHeadersStripped: [],
+          canonicalPath: canonicalizeHttpPath(targetPath).canonicalPath,
+          effectiveMethod: params.req.method.toUpperCase(),
           rateLimitRemaining: -1,
           rateLimitResetMs: 0,
           signedContextHeader: '',
@@ -451,7 +621,8 @@ export class SecurityGatewayService {
       } else {
         params.reply.code(503).send({
           error: 'Security gateway inspection failed (fail-closed)',
-          detail: (err as Error).message,
+          requestId: generateId('req'),
+          ...(this.config.nodeEnv !== 'production' ? { detail: (err as Error).message } : {}),
         });
         return;
       }
@@ -459,6 +630,7 @@ export class SecurityGatewayService {
 
     params.reply.header('x-aegis-request-id', inspection.requestId);
     params.reply.header('x-aegis-decision', inspection.decision);
+    params.reply.header('x-securax-fail-mode', settings.failMode);
 
     if (inspection.decision !== 'ALLOW') {
       const statusMap: Record<Exclude<PolicyDecision, 'ALLOW'>, number> = {
@@ -468,7 +640,7 @@ export class SecurityGatewayService {
         REQUIRE_APPROVAL: 403,
       };
       params.reply.code(statusMap[inspection.decision]).send({
-        error: `Request ${inspection.decision} by Aegis Security Gateway`,
+        error: `Request ${inspection.decision} by SECURAX Security Gateway`,
         requestId: inspection.requestId,
         decision: inspection.decision,
         operatingMode: inspection.operatingMode,
@@ -477,16 +649,19 @@ export class SecurityGatewayService {
       return;
     }
 
-    // Forward sanitized request to upstream backend
+    // Forward ONLY sanitized canonical path & stripped headers to upstream backend
+    const safeForwardPath = `${inspection.canonicalPath ?? '/'}${querySuffix}`;
     const upstreamBase = project.upstream_url.replace(/\/+$/, '');
-    const upstreamFullUrl = `${upstreamBase}${targetPath}`;
+    const upstreamFullUrl = `${upstreamBase}${safeForwardPath}`;
     const forwardHeaders = new Headers();
     for (const [k, v] of Object.entries(rawHeaders)) {
       const lower = k.toLowerCase();
       if (
         lower === 'host' ||
         lower === 'content-length' ||
-        UNTRUSTED_FORWARDING_HEADERS.includes(lower)
+        lower === 'connection' ||
+        lower === 'keep-alive' ||
+        UNTRUSTED_FORWARDING_HEADERS.has(lower)
       ) {
         continue;
       }
@@ -519,17 +694,35 @@ export class SecurityGatewayService {
         signal: AbortSignal.timeout(8000),
       });
 
-      const rawText = await upstreamRes.text();
+      const rawText = (await upstreamRes.text()).slice(0, MAX_RESPONSE_INSPECT_BYTES);
       let finalBody = rawText;
       let responseRedacted = false;
+
+      const upstreamHdrObj: Record<string, string> = {};
+      upstreamRes.headers.forEach((v, k) => {
+        const lk = k.toLowerCase();
+        upstreamHdrObj[lk] = v;
+        if (!HOP_BY_HOP_RESPONSE_HEADERS.has(lk)) {
+          params.reply.header(lk, v);
+        }
+      });
 
       if (Number(project.inspect_responses) === 1) {
         const secretCheck = redactSecrets(rawText);
         if (secretCheck.foundLabels.length > 0) {
           finalBody = secretCheck.redacted;
           responseRedacted = true;
+        }
 
-          // Record response data-leakage finding asynchronously
+        const hasStackTrace =
+          /(?:SQLSTATE\[|pg_query\(\)|SyntaxError: Unexpected token|at\s+\w+\s+\(\/[^\n]+:\d+:\d+\))/i.test(
+            rawText
+          );
+        const hasDangerousCors =
+          upstreamHdrObj['access-control-allow-origin'] === '*' &&
+          upstreamHdrObj['access-control-allow-credentials']?.toLowerCase() === 'true';
+
+        if (secretCheck.foundLabels.length > 0 || hasStackTrace || hasDangerousCors) {
           const respEvent: NormalizedSecurityEvent = {
             id: generateId('evt'),
             orgId: project.org_id,
@@ -542,14 +735,16 @@ export class SecurityGatewayService {
             actorType: 'service',
             sessionId: null,
             sourceIp: inspection.sanitizedIp,
-            resourceId: targetPath,
+            resourceId: safeForwardPath,
             traceId: inspection.requestId,
             method: params.req.method,
-            path: targetPath,
+            path: safeForwardPath,
             statusCode: upstreamRes.status,
-            action: `RESPONSE ${targetPath}`,
-            outcome: 'blocked',
-            rawSummary: `Upstream response leaked secrets: ${secretCheck.foundLabels.join(', ')}`,
+            action: `RESPONSE ${safeForwardPath}`,
+            outcome: responseRedacted ? 'blocked' : 'failure',
+            rawSummary: responseRedacted
+              ? `Upstream response leaked secrets: ${secretCheck.foundLabels.join(', ')}`
+              : `Upstream response hygiene violation on ${safeForwardPath}`,
             attributes: { leakedSecretTypes: secretCheck.foundLabels },
             promptInjectionSanitized: false,
             timestamp: new Date().toISOString(),
@@ -561,7 +756,7 @@ export class SecurityGatewayService {
               actor_id, actor_type, session_id, source_ip, resource_id, trace_id,
               method, path, status_code, action, outcome, raw_summary, attributes_json,
               prompt_injection_sanitized, timestamp, ingested_at
-            ) VALUES ($1, $2, $3, NULL, $4, $5, $6, NULL, 'service', NULL, $7, $8, $9, $10, $11, $12, $13, 'blocked', $14, $15, 0, $16, $17)`,
+            ) VALUES ($1, $2, $3, NULL, $4, $5, $6, NULL, 'service', NULL, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, 0, $17, $18)`,
             [
               respEvent.id,
               respEvent.orgId,
@@ -576,6 +771,7 @@ export class SecurityGatewayService {
               respEvent.path,
               respEvent.statusCode,
               respEvent.action,
+              respEvent.outcome,
               respEvent.rawSummary,
               JSON.stringify(respEvent.attributes),
               respEvent.timestamp,
@@ -587,6 +783,7 @@ export class SecurityGatewayService {
             inspectResponses: true,
             responseBodyText: rawText,
             responseStatusCode: upstreamRes.status,
+            responseHeaders: upstreamHdrObj,
           });
           await this.analyst.investigateFindings({ event: respEvent, findings: respFindings });
         }
@@ -599,11 +796,6 @@ export class SecurityGatewayService {
 
       // Apply active virtual patches (live inline security fixes!) on proxied HTTP responses
       const virtualPatches = await this.policy.getActiveVirtualPatches(project.org_id);
-      const upstreamHdrObj: Record<string, string> = {};
-      upstreamRes.headers.forEach((v, k) => {
-        upstreamHdrObj[k.toLowerCase()] = v;
-      });
-
       if (virtualPatches.enforceSecurityHeaders) {
         if (!upstreamHdrObj['strict-transport-security']) {
           params.reply.header('strict-transport-security', 'max-age=31536000; includeSubDomains');
@@ -621,6 +813,9 @@ export class SecurityGatewayService {
           params.reply.header('referrer-policy', 'strict-origin-when-cross-origin');
         }
         params.reply.header('x-securax-virtual-patched', 'headers-hardened');
+      } else if (!upstreamHdrObj['x-content-type-options']) {
+        // Baseline MIME-sniffing protection even before virtual patches are enabled
+        params.reply.header('x-content-type-options', 'nosniff');
       }
 
       if (
@@ -637,19 +832,14 @@ export class SecurityGatewayService {
       params.reply.header('x-aegis-response-redacted', responseRedacted ? 'true' : 'false');
       params.reply.code(upstreamRes.status).send(finalBody);
     } catch (err) {
-      if (settings.failMode === 'fail_open') {
-        params.reply.code(502).send({
-          error: 'Upstream backend unreachable',
-          requestId: inspection.requestId,
-          detail: (err as Error).message,
-        });
-      } else {
-        params.reply.code(502).send({
-          error: 'Upstream backend failed security proxy forwarding (fail-closed)',
-          requestId: inspection.requestId,
-          detail: (err as Error).message,
-        });
-      }
+      params.reply.code(502).send({
+        error:
+          settings.failMode === 'fail_open'
+            ? 'Upstream backend unreachable'
+            : 'Upstream backend failed security proxy forwarding (fail-closed)',
+        requestId: inspection.requestId,
+        ...(this.config.nodeEnv !== 'production' ? { detail: (err as Error).message } : {}),
+      });
     }
   }
 

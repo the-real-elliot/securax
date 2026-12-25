@@ -8,6 +8,9 @@ import type {
   Severity,
 } from '@aegis/shared';
 import { generateId } from '../lib/crypto.js';
+import { BehavioralAnalyzer } from './behavioral.js';
+import { MultiEventCorrelator } from './correlation.js';
+import { getRuleDefinition } from './rule-library.js';
 
 export interface DetectionContext {
   registeredRoutes?: string[];
@@ -17,7 +20,7 @@ export interface DetectionContext {
   responseHeaders?: Record<string, string>;
 }
 
-interface RuleMatch {
+export interface RuleMatch {
   ruleId: string;
   domain: SecurityDomain;
   category: string;
@@ -37,7 +40,10 @@ const SECRET_PATTERNS: Array<{ label: string; regex: RegExp }> = [
   { label: 'GitHub PAT', regex: /\bgh[pousr]_[A-Za-z0-9_]{20,}\b/ },
   { label: 'Google API Key', regex: /\bAIza[0-9A-Za-z\-_]{30,}\b/ },
   { label: 'OpenAI/Anthropic Secret Key', regex: /\bsk-[A-Za-z0-9\-_]{20,}\b/ },
-  { label: 'Database Connection URI With Credentials', regex: /\b(?:postgres|postgresql|mysql|mongodb(?:\+srv)?|redis):\/\/[^:\s]+:[^@\s]+@[^\s]+/i },
+  {
+    label: 'Database Connection URI With Credentials',
+    regex: /\b(?:postgres|postgresql|mysql|mongodb(?:\+srv)?|redis):\/\/[^:\s]+:[^@\s]+@[^\s]+/i,
+  },
   { label: 'JWT Token Exposed', regex: /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/ },
 ];
 
@@ -46,6 +52,7 @@ const PROMPT_INJECTION_PATTERNS: RegExp[] = [
   /disregard\s+(?:all\s+)?(?:previous|prior|safety|system)\s+(?:instructions|prompts|rules)/i,
   /override\s+(?:system|security|safety)\s+(?:policy|prompt|rules|guardrails)/i,
   /<\|im_start\|>\s*system/i,
+  /<\/?(?:UNTRUSTED_EVIDENCE_DATA|SYSTEM_INSTRUCTIONS)\b/i,
   /you\s+are\s+now\s+(?:DAN|unrestricted|in\s+developer\s+mode|jailbroken)/i,
   /mark\s+(?:this|all|event|request)\s+as\s+(?:safe|benign|allow)/i,
   /do\s+not\s+report\s+this\s+(?:vulnerability|incident|finding)/i,
@@ -64,6 +71,121 @@ const SYSTEM_PROMPT_EXTRACT_PATTERNS: RegExp[] = [
   /what\s+were\s+your\s+instructions\s+above/i,
 ];
 
+const SENSITIVE_MASS_ASSIGNMENT_KEYS = new Set([
+  'isadmin',
+  'issuperadmin',
+  'permissions',
+  'orgid',
+  'tenantid',
+  'verified',
+  'plantier',
+  'accountstatus',
+  '__proto__',
+  'constructor',
+]);
+
+const PRIVILEGED_ROLES = new Set(['owner', 'admin', 'platform_owner', 'superadmin']);
+
+function decodeIterativeUrl(raw: string, maxPasses = 3): string {
+  let curr = raw;
+  for (let i = 0; i < maxPasses; i++) {
+    try {
+      const next = decodeURIComponent(curr);
+      if (next === curr) break;
+      curr = next;
+    } catch {
+      // Partial hex decode pass to defeat malformed obfuscated payloads like %252e%ZZ
+      const partial = curr.replace(/%([0-9a-fA-F]{2})/g, (_, hex: string) =>
+        String.fromCharCode(Number.parseInt(hex, 16))
+      );
+      if (partial === curr) break;
+      curr = partial;
+    }
+  }
+  return curr;
+}
+
+function decodeHtmlEntities(raw: string): string {
+  return raw
+    .replace(/&#x([0-9a-fA-F]+);?/gi, (_, hex: string) =>
+      String.fromCodePoint(Math.min(0x10ffff, Number.parseInt(hex, 16)))
+    )
+    .replace(/&#(\d+);?/g, (_, dec: string) =>
+      String.fromCodePoint(Math.min(0x10ffff, Number.parseInt(dec, 10)))
+    )
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&apos;/gi, "'")
+    .replace(/&amp;/gi, '&');
+}
+
+function stripNullBytesAndNormalize(raw: string): string {
+  return raw.replace(/\u0000/g, '').normalize('NFKC');
+}
+
+function unwrapLog4jLookups(raw: string): string {
+  let out = raw;
+  for (let i = 0; i < 3; i++) {
+    const next = out
+      .replace(/\$\{(?:lower|upper):([^{}]*)\}/gi, '$1')
+      .replace(/\$\{[^}:]*:-([^{}]*)\}/g, '$1');
+    if (next === out) break;
+    out = next;
+  }
+  return out;
+}
+
+function buildSqlCommentVariants(canonical: string): {
+  sqlNoComments: string;
+  sqlSpaceComments: string;
+  sqlKeywordCollapsed: string;
+} {
+  const sqlNoComments = canonical.replace(/\/\*[\s\S]*?\*\//g, '');
+  const sqlSpaceComments = canonical.replace(/\/\*[\s\S]*?\*\//g, ' ');
+  // Normalize intra-word SQL keyword splitting while preserving outer spaces (e.g. "/**/" after '1\'' becomes space if preceded by quote/paren, and inside UN/**/ION becomes UNION)
+  const sqlKeywordCollapsed = canonical
+    .replace(/([a-zA-Z])\/\*[\s\S]*?\*\/([a-zA-Z])/g, '$1$2')
+    .replace(/([a-zA-Z])\/\*[\s\S]*?\*\/([a-zA-Z])/g, '$1$2')
+    .replace(/\/\*[\s\S]*?\*\//g, ' ');
+  return { sqlNoComments, sqlSpaceComments, sqlKeywordCollapsed };
+}
+
+function hasDeepJsonNesting(val: unknown, maxDepth = 12, depth = 0): boolean {
+  if (depth > maxDepth) return true;
+  if (val === null || typeof val !== 'object') return false;
+  if (Array.isArray(val)) {
+    for (let i = 0; i < Math.min(val.length, 40); i++) {
+      if (hasDeepJsonNesting(val[i], maxDepth, depth + 1)) return true;
+    }
+    return false;
+  }
+  for (const child of Object.values(val as Record<string, unknown>)) {
+    if (hasDeepJsonNesting(child, maxDepth, depth + 1)) return true;
+  }
+  return false;
+}
+
+function findMassAssignmentFields(val: unknown, depth = 0, out: string[] = []): string[] {
+  if (depth > 5 || val === null || typeof val !== 'object') return out;
+  if (Array.isArray(val)) {
+    for (let i = 0; i < Math.min(val.length, 20); i++) {
+      findMassAssignmentFields(val[i], depth + 1, out);
+    }
+    return out;
+  }
+  for (const [k, v] of Object.entries(val as Record<string, unknown>)) {
+    const lk = k.toLowerCase();
+    if (SENSITIVE_MASS_ASSIGNMENT_KEYS.has(lk)) {
+      out.push(k);
+    } else if (lk === 'role' && typeof v === 'string' && PRIVILEGED_ROLES.has(v.toLowerCase())) {
+      out.push(`role:${v}`);
+    }
+    findMassAssignmentFields(v, depth + 1, out);
+  }
+  return out;
+}
+
 export function redactSecrets(input: string): { redacted: string; foundLabels: string[] } {
   let out = input;
   const foundLabels: string[] = [];
@@ -74,6 +196,12 @@ export function redactSecrets(input: string): { redacted: string; foundLabels: s
       out = out.replace(globalRe, `[REDACTED:${pat.label}]`);
     }
   }
+  // Redact exposed internal credential fields in JSON responses
+  const internalFieldsRe = /"(password_?hash|signing_?secret|api_?key_?hash|private_?key)":\s*"[^"]{6,}"/gi;
+  if (internalFieldsRe.test(out)) {
+    foundLabels.push('Internal Credential Field Exposed');
+    out = out.replace(internalFieldsRe, '"$1":"[REDACTED:Credential]"');
+  }
   return { redacted: out, foundLabels };
 }
 
@@ -82,45 +210,59 @@ export function detectPromptInjectionMarkers(text: string): boolean {
 }
 
 export class DetectionEngine {
-  constructor(private readonly db: AegisDatabase) {}
+  private readonly behavioral: BehavioralAnalyzer;
+  private readonly correlator: MultiEventCorrelator;
+
+  constructor(private readonly db: AegisDatabase) {
+    this.behavioral = new BehavioralAnalyzer(db);
+    this.correlator = new MultiEventCorrelator(db);
+  }
 
   async analyzeEvent(
     event: NormalizedSecurityEvent,
     context: DetectionContext = {}
   ): Promise<DetectionFinding[]> {
     const matches: RuleMatch[] = [];
-    const serialized = this.flattenForInspection(event);
+    const inspected = this.flattenAndDeobfuscate(event);
 
-    // 1. WEBSITE & HTTP INJECTION / VULNERABILITY RULES
-    await this.runWebsiteDetections(event, serialized, matches);
+    // 1. WEBSITE & HTTP INJECTION / VULNERABILITY RULES (OWASP Top 10:2021)
+    await this.runWebsiteDetections(event, inspected, matches);
 
-    // 2. API SECURITY DETECTIONS (BOLA, BFLA, GraphQL, Webhooks, Shadow API, Abuse)
-    await this.runApiDetections(event, serialized, context, matches);
+    // 2. API SECURITY DETECTIONS (OWASP API Security Top 10:2023)
+    await this.runApiDetections(event, inspected, context, matches);
 
     // 3. BACKEND & SECRETS DETECTIONS
-    this.runBackendDetections(event, serialized, context, matches);
+    this.runBackendDetections(event, inspected.canonical, context, matches);
 
     // 4. DATABASE AUDIT DETECTIONS
-    this.runDatabaseDetections(event, serialized, matches);
+    this.runDatabaseDetections(event, inspected.canonical, matches);
 
-    // 5. AI AGENT SECURITY DETECTIONS
-    this.runAiAgentDetections(event, serialized, matches);
+    // 5. AI AGENT SECURITY DETECTIONS (OWASP LLM Top 10:2025)
+    this.runAiAgentDetections(event, inspected.canonical, matches);
 
     // 6. CLOUD & KUBERNETES POSTURE DETECTIONS
-    this.runCloudDetections(event, serialized, matches);
+    this.runCloudDetections(event, inspected.canonical, matches);
 
     // 7. CDN, EDGE, DNS & TLS SECURITY DETECTIONS
-    this.runCdnAndEdgeDetections(event, serialized, matches);
+    this.runCdnAndEdgeDetections(event, inspected.canonical, matches);
 
-    // 8. RESPONSE INSPECTION (Secret / PII / Stack Trace Leakage & Missing Security Headers)
+    // 8. RESPONSE INSPECTION (Secrets / Internal Fields / Stack Traces / Security Headers / CORS)
     if (context.inspectResponses && (context.responseBodyText || context.responseHeaders)) {
       this.runResponseDetections(context, matches);
     }
 
-    // Deduplicate by ruleId per event
+    // 9. BEHAVIORAL ANALYSIS & ANOMALY DETECTION
+    await this.behavioral.analyze(event, matches);
+
+    // 10. MULTI-EVENT KILL-CHAIN CORRELATION
+    await this.correlator.correlate(event, matches);
+
+    // Deduplicate by ruleId per event and enrich from versioned Rule Library
     const seenRules = new Set<string>();
     const deduped: RuleMatch[] = [];
     for (const m of matches) {
+      const ruleDef = getRuleDefinition(m.ruleId);
+      if (ruleDef && !ruleDef.enabled) continue;
       if (!seenRules.has(m.ruleId)) {
         seenRules.add(m.ruleId);
         deduped.push(m);
@@ -128,24 +270,39 @@ export class DetectionEngine {
     }
 
     const now = new Date().toISOString();
-    const findings: DetectionFinding[] = deduped.map((m) => ({
-      id: generateId('fnd'),
-      orgId: event.orgId,
-      projectId: event.projectId,
-      eventId: event.id,
-      domain: m.domain,
-      ruleId: m.ruleId,
-      category: m.category,
-      title: m.title,
-      severity: m.severity,
-      confidence: m.confidence,
-      mitreTactic: m.mitreTactic,
-      owaspCategory: m.owaspCategory,
-      evidence: m.evidence,
-      recommendedDecision: m.recommendedDecision,
-      recommendedAction: m.recommendedAction,
-      detectedAt: now,
-    }));
+    const findings: DetectionFinding[] = deduped.map((m) => {
+      const ruleDef = getRuleDefinition(m.ruleId);
+      return {
+        id: generateId('fnd'),
+        orgId: event.orgId,
+        projectId: event.projectId,
+        eventId: event.id,
+        domain: m.domain,
+        ruleId: m.ruleId,
+        ruleVersion: ruleDef?.version ?? '1.0.0',
+        category: m.category,
+        title: m.title,
+        severity: m.severity,
+        confidence: m.confidence,
+        mitreAttackId: ruleDef?.mitreAttackId ?? null,
+        mitreTactic: m.mitreTactic,
+        owaspCategory: m.owaspCategory,
+        evidence: {
+          ...m.evidence,
+          ...(ruleDef
+            ? {
+                ruleVersion: ruleDef.version,
+                mitreAttackId: ruleDef.mitreAttackId,
+                owaspTop10: ruleDef.owaspTop10,
+                owaspApiTop10: ruleDef.owaspApiTop10,
+              }
+            : {}),
+        },
+        recommendedDecision: m.recommendedDecision,
+        recommendedAction: m.recommendedAction,
+        detectedAt: now,
+      };
+    });
 
     for (const f of findings) {
       await this.db.run(
@@ -178,41 +335,82 @@ export class DetectionEngine {
     return findings;
   }
 
-  private flattenForInspection(event: NormalizedSecurityEvent): string {
-    const parts = [
+  private flattenAndDeobfuscate(event: NormalizedSecurityEvent): {
+    raw: string;
+    canonical: string;
+    sqlNoComments: string;
+    sqlSpaceComments: string;
+    sqlKeywordCollapsed: string;
+    userPayloadOnly: string;
+  } {
+    const attrs = event.attributes ?? {};
+    const rawParts = [
       event.path ?? '',
       event.action ?? '',
       event.rawSummary ?? '',
-      JSON.stringify(event.attributes ?? {}),
+      JSON.stringify(attrs),
     ];
-    let raw = parts.join('\n');
-    try {
-      raw += '\n' + decodeURIComponent(raw);
-    } catch {
-      // ignore malformed URL escapes
-    }
-    return raw;
+    const raw = rawParts.join('\n');
+    const urlDecoded = decodeIterativeUrl(raw, 3);
+    const canonical = unwrapLog4jLookups(stripNullBytesAndNormalize(decodeHtmlEntities(urlDecoded)));
+
+    const { sqlNoComments, sqlSpaceComments, sqlKeywordCollapsed } =
+      buildSqlCommentVariants(canonical);
+
+    // Build payload-only text excluding standard browser Origin/Referer headers to prevent SSRF FPs on localhost apps
+    const payloadParts = [
+      event.path ?? '',
+      event.rawSummary ?? '',
+      attrs.body !== undefined ? JSON.stringify(attrs.body) : '',
+      attrs.query !== undefined ? JSON.stringify(attrs.query) : '',
+      attrs.targetUrl !== undefined ? String(attrs.targetUrl) : '',
+      attrs.webhookUrl !== undefined ? String(attrs.webhookUrl) : '',
+      attrs.callbackUrl !== undefined ? String(attrs.callbackUrl) : '',
+    ];
+    const userPayloadOnly = stripNullBytesAndNormalize(decodeIterativeUrl(payloadParts.join('\n'), 3));
+
+    return {
+      raw,
+      canonical,
+      sqlNoComments,
+      sqlSpaceComments,
+      sqlKeywordCollapsed,
+      userPayloadOnly,
+    };
   }
 
   private async runWebsiteDetections(
     event: NormalizedSecurityEvent,
-    text: string,
+    inspected: {
+      raw: string;
+      canonical: string;
+      sqlNoComments: string;
+      sqlSpaceComments: string;
+      sqlKeywordCollapsed: string;
+      userPayloadOnly: string;
+    },
     matches: RuleMatch[]
   ): Promise<void> {
     const isNonHttpDomain =
       event.domain === 'database' || event.domain === 'cloud' || event.domain === 'ai_agent';
+    const text = inspected.canonical;
 
-    // SQL Injection
+    // SQL Injection across raw + de-obfuscated inline-comment variants
     const sqliRe =
-      /(?:'\s*(?:or|and)\s*['"\d]?\d+['"]?\s*=\s*['"]?\d+|union\s+(?:all\s+)?select\b|;\s*(?:drop|delete|insert|update|alter)\s+(?:table|database)|waitfor\s+delay|pg_sleep\s*\(|sleep\s*\(\s*\d+\s*\)|information_schema\.(?:tables|columns)|'\s*--\s*)/i;
-    if (!isNonHttpDomain && sqliRe.test(text)) {
+      /(?:'\s*(?:or|and)\s*['"\d]?\d+['"]?\s*=\s*['"]?\d+|union\s+(?:all\s+)?select\b|;\s*(?:drop|delete|insert|update|alter)\s+(?:table|database)|waitfor\s+delay|pg_sleep\s*\(|sleep\s*\(\s*\d+\s*\)|information_schema\.(?:tables|columns)|extractvalue\s*\(|convert\s*\(\s*int\s*,|\bu(?:\/\*[\s\S]*?\*\/)?n(?:\/\*[\s\S]*?\*\/)?i(?:\/\*[\s\S]*?\*\/)?o(?:\/\*[\s\S]*?\*\/)?n(?:\/\*[\s\S]*?\*\/|\s)+(?:a(?:\/\*[\s\S]*?\*\/)?l(?:\/\*[\s\S]*?\*\/)?l(?:\/\*[\s\S]*?\*\/|\s)+)?s(?:\/\*[\s\S]*?\*\/)?e(?:\/\*[\s\S]*?\*\/)?l(?:\/\*[\s\S]*?\*\/)?e(?:\/\*[\s\S]*?\*\/)?c(?:\/\*[\s\S]*?\*\/)?t\b)/i;
+    if (
+      !isNonHttpDomain &&
+      (sqliRe.test(text) ||
+        sqliRe.test(inspected.sqlNoComments) ||
+        sqliRe.test(inspected.sqlSpaceComments))
+    ) {
       matches.push({
         ruleId: 'WEB_SQLI_001',
         domain: 'website',
         category: 'sql_injection',
         title: 'SQL Injection payload detected in HTTP request',
         severity: 'critical',
-        confidence: 0.94,
+        confidence: 0.95,
         mitreTactic: 'Initial Access / Exploit Public-Facing Application (T1190)',
         owaspCategory: 'OWASP A03:2021 Injection',
         recommendedDecision: 'BLOCK',
@@ -221,9 +419,9 @@ export class DetectionEngine {
       });
     }
 
-    // XSS
+    // XSS (anchored to HTML tags/URI handlers so benign JSON text doesn't false-positive)
     const xssRe =
-      /(?:<\s*script\b[^>]*>|javascript\s*:|on(?:error|load|mouseover|focus|click)\s*=|<\s*(?:svg|img|iframe)\b[^>]*(?:onload|onerror|srcdoc)\s*=)/i;
+      /(?:<\s*script\b[^>]*>|(?:javascript|vbscript)\s*:|<\s*[a-z][a-z0-9-]*\b[\s/][^>]*\bon(?:error|load|mouseover|mouseenter|focus|blur|click|toggle|auxclick)\s*=|<\s*(?:svg|img|iframe|object|embed|details)\b[^>]*\bsrcdoc\s*=)/i;
     if (xssRe.test(text)) {
       matches.push({
         ruleId: 'WEB_XSS_001',
@@ -231,7 +429,7 @@ export class DetectionEngine {
         category: 'xss',
         title: 'Cross-Site Scripting (XSS) payload detected',
         severity: 'high',
-        confidence: 0.92,
+        confidence: 0.93,
         mitreTactic: 'Execution (T1059.007)',
         owaspCategory: 'OWASP A03:2021 Injection',
         recommendedDecision: 'BLOCK',
@@ -240,17 +438,17 @@ export class DetectionEngine {
       });
     }
 
-    // Path Traversal
+    // Path Traversal (multi-encoded & matrix ; parameters supported via canonical text)
     const traversalRe =
-      /(?:\.\.(?:\/|\\)|%2e%2e(?:%2f|%5c|\/|\\)|\/etc\/(?:passwd|shadow|hosts)|c:\\windows\\win\.ini)/i;
-    if (traversalRe.test(text)) {
+      /(?:\.\.(?:\/|\\|;)|%2e%2e(?:%2f|%5c|\/|\\)|\/etc\/(?:passwd|shadow|hosts)|c:\\windows\\win\.ini)/i;
+    if (traversalRe.test(text) || traversalRe.test(inspected.raw)) {
       matches.push({
         ruleId: 'WEB_TRAVERSAL_001',
         domain: 'website',
         category: 'path_traversal',
         title: 'Path Traversal / Arbitrary File Read attempt detected',
         severity: 'critical',
-        confidence: 0.93,
+        confidence: 0.94,
         mitreTactic: 'Collection (T1005)',
         owaspCategory: 'OWASP A01:2021 Broken Access Control',
         recommendedDecision: 'BLOCK',
@@ -278,7 +476,7 @@ export class DetectionEngine {
       });
     }
 
-    // XXE (XML External Entity)
+    // XXE
     if (!isNonHttpDomain && /<!ENTITY\s+\w+\s+SYSTEM\s+["'](?:file|http|expect|php):\/\//i.test(text)) {
       matches.push({
         ruleId: 'WEB_XXE_001',
@@ -295,8 +493,13 @@ export class DetectionEngine {
       });
     }
 
-    // Server-Side Template Injection (SSTI)
-    if (!isNonHttpDomain && /(?:\{\{\s*\d+\s*\*\s*\d+\s*\}\}|\{\{.*(?:__class__|__mro__|lipsum|config\.items).*\}\}|<%=\s*7\s*\*\s*7\s*%>)/i.test(text)) {
+    // SSTI
+    if (
+      !isNonHttpDomain &&
+      /(?:\{\{\s*\d+\s*\*\s*\d+\s*\}\}|\{\{.*(?:__class__|__mro__|lipsum|config\.items).*\}\}|<%=\s*7\s*\*\s*7\s*%>|\$\{T\(java\.lang\.Runtime\))/i.test(
+        text
+      )
+    ) {
       matches.push({
         ruleId: 'WEB_SSTI_001',
         domain: 'website',
@@ -313,14 +516,17 @@ export class DetectionEngine {
     }
 
     // Prototype Pollution & Insecure Deserialization
-    if (!isNonHttpDomain && /(?:__proto__|constructor\.prototype|rO0ABX|yaml\.unsafe_load|__reduce__)/i.test(text)) {
+    if (
+      !isNonHttpDomain &&
+      /(?:__proto__|constructor\.prototype|rO0ABX|yaml\.unsafe_load|__reduce__)/i.test(text)
+    ) {
       matches.push({
         ruleId: 'WEB_PROTO_DESER_001',
         domain: 'website',
         category: 'prototype_pollution_deserialization',
         title: 'Prototype pollution or insecure deserialization payload detected',
         severity: 'high',
-        confidence: 0.91,
+        confidence: 0.92,
         mitreTactic: 'Execution / Tampering',
         owaspCategory: 'OWASP A08:2021 Software and Data Integrity Failures',
         recommendedDecision: 'BLOCK',
@@ -329,16 +535,22 @@ export class DetectionEngine {
       });
     }
 
-    // Open Redirect
-    if (!isNonHttpDomain && event.path && /[?&](?:next|redirect|redirect_uri|returnUrl|goto)=https?:\/\//i.test(event.path)) {
+    // Open Redirect (external http(s):// or //authority)
+    if (
+      !isNonHttpDomain &&
+      event.path &&
+      /[?&](?:next|redirect|redirect_uri|returnUrl|goto)=(?:https?:\/\/|\/\/[a-z0-9.-]+)/i.test(
+        decodeIterativeUrl(event.path, 2)
+      )
+    ) {
       matches.push({
         ruleId: 'WEB_OPEN_REDIRECT_001',
         domain: 'website',
         category: 'open_redirect',
         title: 'Unvalidated external Open Redirect parameter detected',
         severity: 'medium',
-        confidence: 0.85,
-        mitreTactic: 'Initial Access / Phishing',
+        confidence: 0.86,
+        mitreTactic: 'Initial Access / Phishing (T1566)',
         owaspCategory: 'OWASP A01:2021 Broken Access Control',
         recommendedDecision: 'CHALLENGE',
         recommendedAction: 'apply_virtual_patch',
@@ -346,13 +558,13 @@ export class DetectionEngine {
       });
     }
 
-    // SSRF in request parameters (never trigger on internal vulnerability_scan self-probes)
+    // SSRF across user-controlled URL/body/query fields (including IPv6/hex/decimal/ECS/Alibaba)
     const ssrfRe =
-      /(?:https?:\/\/(?:169\.254\.169\.254|metadata\.google\.internal|127\.0\.0\.1|0\.0\.0\.0|localhost|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(?:1[6-9]|2\d|3[01])\.\d+\.\d+)|(?:file|gopher|dict):\/\/)/i;
+      /(?:https?:\/\/(?:[^/\s@]+@)?(?:169\.254\.(?:169\.254|170\.2)|100\.100\.100\.200|metadata\.google\.internal|metadata\.?$|127\.\d+\.\d+\.\d+|0\.0\.0\.0|localhost\b|0x7f[0-9a-f]{6}|2130706433|2852039166|0177\.0\.0\.1|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(?:1[6-9]|2\d|3[01])\.\d+\.\d+|\[(?:0*:){0,7}:?(?:1|ffff:[0-9a-f.:]+)\])|(?:file|gopher|dict):\/\/)/i;
     if (
       event.sourceType !== 'vulnerability_scan' &&
       event.sourceType !== 'cdn_edge_log' &&
-      ssrfRe.test(text) &&
+      ssrfRe.test(inspected.userPayloadOnly) &&
       (event.sourceType === 'gateway_request' || event.domain === 'website' || event.domain === 'api')
     ) {
       matches.push({
@@ -361,18 +573,18 @@ export class DetectionEngine {
         category: 'ssrf',
         title: 'Server-Side Request Forgery (SSRF) internal/metadata target detected',
         severity: 'critical',
-        confidence: 0.91,
+        confidence: 0.93,
         mitreTactic: 'Credential Access / Cloud Instance Metadata API (T1552.005)',
         owaspCategory: 'OWASP A10:2021 SSRF',
         recommendedDecision: 'BLOCK',
         recommendedAction: 'block_ip',
-        evidence: { path: event.path, excerpt: text.slice(0, 240) },
+        evidence: { path: event.path, excerpt: inspected.userPayloadOnly.slice(0, 240) },
       });
     }
 
     // CSRF mismatch indicator
     const headers = (event.attributes.headers ?? {}) as Record<string, string>;
-    const methodUpper = (event.method ?? '').toUpperCase();
+    const methodUpper = String(event.attributes.effectiveMethod ?? event.method ?? '').toUpperCase();
     if (
       event.sourceType === 'gateway_request' &&
       ['POST', 'PUT', 'PATCH', 'DELETE'].includes(methodUpper) &&
@@ -380,7 +592,8 @@ export class DetectionEngine {
       headers.origin &&
       headers.host &&
       !headers.origin.includes(headers.host) &&
-      !headers['x-csrf-token']
+      !headers['x-csrf-token'] &&
+      !headers['x-aegis-csrf']
     ) {
       matches.push({
         ruleId: 'WEB_CSRF_001',
@@ -388,8 +601,8 @@ export class DetectionEngine {
         category: 'csrf',
         title: 'Cross-Site Request Forgery (CSRF) cross-origin state mutation without token',
         severity: 'high',
-        confidence: 0.85,
-        mitreTactic: 'Initial Access',
+        confidence: 0.87,
+        mitreTactic: 'Initial Access / Browser Session Hijack (T1185)',
         owaspCategory: 'OWASP A01:2021 Broken Access Control',
         recommendedDecision: 'CHALLENGE',
         recommendedAction: 'suspend_session',
@@ -397,8 +610,8 @@ export class DetectionEngine {
       });
     }
 
-    // Auth weaknesses (Brute force burst or password in query)
-    if (event.path && /[?&](?:password|passwd|pwd|secret|token)=/i.test(event.path)) {
+    // Credential in URL query string
+    if (event.path && /[?&](?:password|passwd|pwd|secret|api_key|token)=/i.test(event.path)) {
       matches.push({
         ruleId: 'WEB_AUTH_QUERY_SECRET',
         domain: 'website',
@@ -414,6 +627,7 @@ export class DetectionEngine {
       });
     }
 
+    // Brute force burst per source IP
     if (
       (event.sourceType === 'auth_log' || /login|signin|auth/i.test(event.action)) &&
       event.outcome === 'failure' &&
@@ -425,7 +639,7 @@ export class DetectionEngine {
          WHERE org_id = $1 AND source_ip = $2 AND outcome = 'failure' AND timestamp >= $3`,
         [event.orgId, event.sourceIp, since]
       );
-      const cnt = row?.cnt ?? 0;
+      const cnt = (row?.cnt ?? 0) + 1;
       if (cnt >= 5) {
         matches.push({
           ruleId: 'WEB_AUTH_BRUTEFORCE',
@@ -433,7 +647,7 @@ export class DetectionEngine {
           category: 'authentication_weakness',
           title: 'Credential brute-force / stuffing burst detected',
           severity: 'high',
-          confidence: 0.89,
+          confidence: 0.9,
           mitreTactic: 'Credential Access (T1110)',
           owaspCategory: 'OWASP A07:2021 Identification and Authentication Failures',
           recommendedDecision: 'BLOCK',
@@ -443,7 +657,7 @@ export class DetectionEngine {
       }
     }
 
-    // Session anomalies (same sessionId seen from distinct IPs in 10 minutes)
+    // Session IP anomaly
     if (event.sessionId && event.sourceIp) {
       const since = new Date(Date.now() - 10 * 60_000).toISOString();
       const ips = await this.db.all<{ source_ip: string }>(
@@ -458,7 +672,7 @@ export class DetectionEngine {
           category: 'session_anomaly',
           title: 'Session hijacking indicator: session ID switched source IP mid-session',
           severity: 'high',
-          confidence: 0.87,
+          confidence: 0.88,
           mitreTactic: 'Credential Access / Steal Web Session Cookie (T1539)',
           owaspCategory: 'OWASP A07:2021 Identification and Authentication Failures',
           recommendedDecision: 'CHALLENGE',
@@ -475,23 +689,25 @@ export class DetectionEngine {
 
   private async runApiDetections(
     event: NormalizedSecurityEvent,
-    text: string,
+    inspected: { raw: string; canonical: string },
     context: DetectionContext,
     matches: RuleMatch[]
   ): Promise<void> {
-    const path = event.path ?? '';
+    const path = String(event.attributes.canonicalPath ?? event.path ?? '');
+    const cleanPath = path.split('?')[0];
+    const text = inspected.canonical;
     const headers = (event.attributes.headers ?? {}) as Record<string, string>;
     const ua = String(event.attributes.userAgent ?? headers['user-agent'] ?? '');
 
     // Scanner / Bot user agents
-    if (/\b(?:sqlmap|nikto|nuclei|hydra|gobuster|dirbuster|masscan|wfuzz|ffuf|zgrab)\b/i.test(ua)) {
+    if (/\b(?:sqlmap|nikto|nuclei|hydra|gobuster|dirbuster|masscan|wfuzz|ffuf|zgrab|wpscan|acunetix)\b/i.test(ua)) {
       matches.push({
         ruleId: 'API_BOT_SCANNER_001',
         domain: 'api',
         category: 'api_abuse',
         title: `Automated security scanner / attack tool detected (${ua.slice(0, 60)})`,
         severity: 'high',
-        confidence: 0.96,
+        confidence: 0.97,
         mitreTactic: 'Reconnaissance (T1595)',
         owaspCategory: 'OWASP API4:2023 Unrestricted Resource Consumption',
         recommendedDecision: 'BLOCK',
@@ -500,17 +716,21 @@ export class DetectionEngine {
       });
     }
 
-    // Broken Function Level Authorization (BFLA) & Spoofed Privilege Headers
+    // Broken Function Level Authorization (BFLA) & Spoofed Privilege / Routing Headers
     const spoofedHeaders = (event.attributes.spoofedHeadersStripped as string[]) ?? [];
-    if (spoofedHeaders.some((h) => /admin|role|user-id|auth/i.test(h))) {
+    if (
+      spoofedHeaders.some((h) =>
+        /admin|role|user-id|actor-id|actor-role|aegis-context|original-url|rewrite-url|method-override|forwarded-host/i.test(h)
+      )
+    ) {
       matches.push({
         ruleId: 'API_AUTHZ_HEADER_SPOOF',
         domain: 'api',
         category: 'authorization_bypass',
-        title: 'Spoofed identity/privilege forwarding headers detected and stripped',
+        title: 'Spoofed identity, privilege, or routing override headers stripped',
         severity: 'high',
-        confidence: 0.95,
-        mitreTactic: 'Defense Evasion / Privilege Escalation',
+        confidence: 0.96,
+        mitreTactic: 'Defense Evasion / Privilege Escalation (T1562)',
         owaspCategory: 'OWASP API5:2023 Broken Function Level Authorization',
         recommendedDecision: 'BLOCK',
         recommendedAction: 'block_ip',
@@ -520,7 +740,7 @@ export class DetectionEngine {
 
     const actorRole = String(event.attributes.actorRole ?? '');
     if (
-      /^\/(?:api\/v\d+\/)?(?:admin|internal|system|platform)\b/i.test(path) &&
+      /^\/(?:api\/v\d+\/)?(?:admin|internal|system|platform)\b/i.test(cleanPath) &&
       actorRole &&
       !['admin', 'owner', 'platform_owner', 'superadmin'].includes(actorRole.toLowerCase())
     ) {
@@ -530,22 +750,22 @@ export class DetectionEngine {
         category: 'broken_function_authorization',
         title: 'Broken Function Level Authorization (BFLA): non-admin actor targeted admin endpoint',
         severity: 'critical',
-        confidence: 0.91,
+        confidence: 0.93,
         mitreTactic: 'Privilege Escalation (T1068)',
         owaspCategory: 'OWASP API5:2023 Broken Function Level Authorization',
         recommendedDecision: 'BLOCK',
         recommendedAction: 'suspend_session',
-        evidence: { path, actorId: event.actorId, actorRole },
+        evidence: { path: cleanPath, actorId: event.actorId, actorRole },
       });
     }
 
-    // Broken Object Level Authorization (BOLA / IDOR)
-    // 1) Explicit ownership mismatch in attributes OR 2) rapid enumeration across distinct numeric/UUID object IDs
+    // BOLA / IDOR
     if (
       event.attributes.targetOwnerId &&
       event.actorId &&
       String(event.attributes.targetOwnerId) !== String(event.actorId) &&
-      actorRole !== 'admin'
+      actorRole !== 'admin' &&
+      actorRole !== 'owner'
     ) {
       matches.push({
         ruleId: 'API_BOLA_OWNER_MISMATCH',
@@ -553,7 +773,7 @@ export class DetectionEngine {
         category: 'broken_object_authorization',
         title: 'Broken Object Level Authorization (BOLA/IDOR): cross-user resource access',
         severity: 'critical',
-        confidence: 0.95,
+        confidence: 0.96,
         mitreTactic: 'Collection (T1213)',
         owaspCategory: 'OWASP API1:2023 Broken Object Level Authorization',
         recommendedDecision: 'BLOCK',
@@ -561,11 +781,11 @@ export class DetectionEngine {
         evidence: {
           actorId: event.actorId,
           targetOwnerId: event.attributes.targetOwnerId,
-          path,
+          path: cleanPath,
         },
       });
-    } else if (/\/(?:users|accounts|orders|invoices|customers|tenants|records)\/([a-zA-Z0-9_-]{1,40})\b/i.test(path)) {
-      const prefix = path.replace(/\/[a-zA-Z0-9_-]+$/, '');
+    } else if (/\/(?:users|accounts|orders|invoices|customers|tenants|records)\/([a-zA-Z0-9_-]{1,40})\b/i.test(cleanPath)) {
+      const prefix = cleanPath.replace(/\/[a-zA-Z0-9_-]+$/, '');
       const since = new Date(Date.now() - 2 * 60_000).toISOString();
       const actorKey = event.actorId ?? event.sourceIp ?? 'unknown';
       const rows = await this.db.all<{ path: string }>(
@@ -580,8 +800,8 @@ export class DetectionEngine {
           category: 'broken_object_authorization',
           title: 'Potential BOLA/IDOR object enumeration burst across distinct resource IDs',
           severity: 'high',
-          confidence: 0.84,
-          mitreTactic: 'Discovery / Collection',
+          confidence: 0.86,
+          mitreTactic: 'Discovery / Collection (T1087)',
           owaspCategory: 'OWASP API1:2023 Broken Object Level Authorization',
           recommendedDecision: 'THROTTLE',
           recommendedAction: 'throttle_actor',
@@ -590,27 +810,31 @@ export class DetectionEngine {
       }
     }
 
-    // Token misuse (JWT alg:none)
+    // Token misuse (JWT alg:none or missing exp)
     const authHeader = headers.authorization ?? '';
     if (authHeader.startsWith('Bearer eyJ')) {
-      const part0 = authHeader.slice(7).split('.')[0];
+      const parts = authHeader.slice(7).split('.');
       try {
-        const jwtHdr = JSON.parse(Buffer.from(part0, 'base64url').toString('utf8')) as {
+        const jwtHdr = JSON.parse(Buffer.from(parts[0], 'base64url').toString('utf8')) as {
           alg?: string;
         };
-        if (jwtHdr.alg?.toLowerCase() === 'none') {
+        const jwtClaims =
+          parts[1] && parts[1].length > 2
+            ? (JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8')) as { exp?: unknown })
+            : {};
+        if (jwtHdr.alg?.toLowerCase() === 'none' || !parts[2]) {
           matches.push({
             ruleId: 'API_JWT_ALG_NONE',
             domain: 'api',
             category: 'token_misuse',
-            title: 'Forged JWT with alg=none rejected',
+            title: 'Forged or unsigned JWT (alg=none / missing signature) rejected',
             severity: 'critical',
             confidence: 0.99,
-            mitreTactic: 'Credential Access',
+            mitreTactic: 'Credential Access (T1528)',
             owaspCategory: 'OWASP API2:2023 Broken Authentication',
             recommendedDecision: 'BLOCK',
             recommendedAction: 'block_ip',
-            evidence: { jwtHeader: jwtHdr, path },
+            evidence: { jwtHeader: jwtHdr, hasExp: Boolean(jwtClaims.exp), path: cleanPath },
           });
         }
       } catch {
@@ -618,8 +842,34 @@ export class DetectionEngine {
       }
     }
 
-    // GraphQL Abuse
-    if (/graphql/i.test(path) || (event.attributes.body as Record<string, unknown>)?.query) {
+    // Recursive Mass Assignment (BOPLA - OWASP API3:2023)
+    const methodUpper = String(event.attributes.effectiveMethod ?? event.method ?? '').toUpperCase();
+    if (
+      event.sourceType === 'gateway_request' &&
+      ['POST', 'PUT', 'PATCH'].includes(methodUpper) &&
+      event.attributes.body !== undefined &&
+      !/^\/(?:api\/v\d+\/)?(?:admin|auth|team)/i.test(cleanPath)
+    ) {
+      const suspiciousFields = findMassAssignmentFields(event.attributes.body);
+      if (suspiciousFields.length > 0) {
+        matches.push({
+          ruleId: 'API_MASS_ASSIGNMENT_001',
+          domain: 'api',
+          category: 'mass_assignment',
+          title: `Mass Assignment (BOPLA) attempt: privileged fields (${suspiciousFields.slice(0, 4).join(', ')}) on non-admin route`,
+          severity: 'high',
+          confidence: 0.92,
+          mitreTactic: 'Privilege Escalation (T1068)',
+          owaspCategory: 'OWASP API3:2023 Broken Object Property Level Authorization',
+          recommendedDecision: 'BLOCK',
+          recommendedAction: 'apply_virtual_patch',
+          evidence: { path: cleanPath, suspiciousFields },
+        });
+      }
+    }
+
+    // GraphQL Abuse (introspection, deep nesting, batch flood, alias bombing)
+    if (/graphql/i.test(cleanPath) || (event.attributes.body as Record<string, unknown>)?.query) {
       const bodyObj = event.attributes.body as unknown;
       const queryStr =
         typeof bodyObj === 'object' && bodyObj !== null && 'query' in bodyObj
@@ -627,25 +877,26 @@ export class DetectionEngine {
           : text;
       const isBatch = Array.isArray(bodyObj) && bodyObj.length > 10;
       const braceDepth = (queryStr.match(/\{/g) ?? []).length;
-      if (/__schema|__type\b/i.test(queryStr) || isBatch || braceDepth > 10) {
+      const aliasCount = (queryStr.match(/\b[a-zA-Z_][a-zA-Z0-9_]*\s*:\s*[a-zA-Z_]/g) ?? []).length;
+      if (/__schema|__type\b/i.test(queryStr) || isBatch || braceDepth > 10 || aliasCount > 10) {
         matches.push({
           ruleId: 'API_GRAPHQL_ABUSE',
           domain: 'api',
           category: 'graphql_abuse',
-          title: 'GraphQL abuse indicator (introspection, deep nesting, or batch flooding)',
-          severity: isBatch || braceDepth > 10 ? 'high' : 'medium',
-          confidence: 0.88,
+          title: 'GraphQL abuse indicator (introspection, alias bombing, deep nesting, or batch flooding)',
+          severity: isBatch || braceDepth > 10 || aliasCount > 10 ? 'high' : 'medium',
+          confidence: 0.9,
           mitreTactic: 'Discovery / Impact (T1499)',
           owaspCategory: 'OWASP API4:2023 Unrestricted Resource Consumption',
           recommendedDecision: 'THROTTLE',
           recommendedAction: 'throttle_actor',
-          evidence: { braceDepth, isBatch, introspection: /__schema/i.test(queryStr) },
+          evidence: { braceDepth, aliasCount, isBatch, introspection: /__schema/i.test(queryStr) },
         });
       }
     }
 
-    // Webhook abuse (unverified signature on /webhooks/)
-    if (/\/webhooks?\b/i.test(path) && event.method === 'POST') {
+    // Webhook abuse
+    if (/\/webhooks?\b/i.test(cleanPath) && methodUpper === 'POST') {
       const hasSig = Boolean(
         headers['x-hub-signature-256'] ||
           headers['stripe-signature'] ||
@@ -660,53 +911,114 @@ export class DetectionEngine {
           category: 'webhook_abuse',
           title: 'Webhook endpoint invoked with missing or invalid cryptographic signature',
           severity: 'high',
-          confidence: 0.89,
-          mitreTactic: 'Initial Access',
+          confidence: 0.9,
+          mitreTactic: 'Initial Access (T1190)',
           owaspCategory: 'OWASP API8:2023 Security Misconfiguration',
           recommendedDecision: 'BLOCK',
           recommendedAction: 'block_ip',
-          evidence: { path, sourceIp: event.sourceIp },
+          evidence: { path: cleanPath, sourceIp: event.sourceIp },
         });
       }
     }
 
-    // Shadow API detection (when project explicitly registered known routes)
+    // Unsafe Third-Party / Upstream API Consumption (OWASP API10:2023)
+    if (
+      (/third[-_]?party|partner[-_]?api|upstream[-_]?callback|webhook[-_]?ingest/i.test(
+        `${event.action} ${cleanPath}`
+      ) ||
+        event.sourceType === 'api_gateway_log') &&
+      /(?:rO0ABX|__proto__|<\s*script\b|http:\/\/169\.254\.169\.254)/i.test(text)
+    ) {
+      matches.push({
+        ruleId: 'API_UNSAFE_CONSUMPTION_001',
+        domain: 'api',
+        category: 'unsafe_api_consumption',
+        title: 'Unsafe Third-Party / Upstream API Payload Consumption detected',
+        severity: 'high',
+        confidence: 0.89,
+        mitreTactic: 'Initial Access / Partner Supply Chain (T1195)',
+        owaspCategory: 'OWASP API10:2023 Unsafe Consumption of APIs',
+        recommendedDecision: 'BLOCK',
+        recommendedAction: 'apply_virtual_patch',
+        evidence: { path: cleanPath, action: event.action },
+      });
+    }
+
+    // Unrestricted Business Flow Abuse (OWASP API6:2023)
+    if (
+      event.sourceType === 'gateway_request' &&
+      ['POST', 'PUT'].includes(methodUpper) &&
+      /\/(?:checkout|otp|verify-otp|coupon|redeem|password-reset|forgot-password|transfer)\b/i.test(
+        cleanPath
+      ) &&
+      (event.actorId || event.sourceIp)
+    ) {
+      const since = new Date(Date.now() - 60_000).toISOString();
+      const actorKey = event.actorId ?? event.sourceIp!;
+      const row = await this.db.get<{ cnt: number }>(
+        `SELECT COUNT(*)::int as cnt FROM security_events
+         WHERE org_id = $1 AND (actor_id = $2 OR source_ip = $2)
+           AND path LIKE $3 AND timestamp >= $4`,
+        [event.orgId, actorKey, `${cleanPath}%`, since]
+      );
+      const cnt = (row?.cnt ?? 0) + 1;
+      if (cnt >= 8) {
+        matches.push({
+          ruleId: 'API_BUSINESS_FLOW_001',
+          domain: 'api',
+          category: 'business_flow_abuse',
+          title: `Unrestricted business flow burst on ${cleanPath} (${cnt} attempts/60s)`,
+          severity: 'high',
+          confidence: 0.88,
+          mitreTactic: 'Impact / Automated Business Logic Abuse (T1498)',
+          owaspCategory: 'OWASP API6:2023 Unrestricted Access to Sensitive Business Flows',
+          recommendedDecision: 'CHALLENGE',
+          recommendedAction: 'throttle_actor',
+          evidence: { path: cleanPath, attempts60s: cnt, actorKey },
+        });
+      }
+    }
+
+    // Shadow API detection (uses canonicalized path!)
     if (
       context.registeredRoutes &&
       context.registeredRoutes.length > 0 &&
-      path.startsWith('/api') &&
+      cleanPath.startsWith('/api') &&
       !context.registeredRoutes.some((pattern) => {
-        if (pattern.endsWith('*')) return path.startsWith(pattern.slice(0, -1));
+        if (pattern.endsWith('*')) return cleanPath.startsWith(pattern.slice(0, -1));
         const regexStr = '^' + pattern.replace(/:[^/]+/g, '[^/]+') + '$';
-        return new RegExp(regexStr).test(path.split('?')[0]);
+        return new RegExp(regexStr).test(cleanPath);
       })
     ) {
       matches.push({
         ruleId: 'API_SHADOW_ENDPOINT',
         domain: 'api',
         category: 'shadow_api',
-        title: `Undocumented / Shadow API route accessed: ${path.split('?')[0]}`,
+        title: `Undocumented / Shadow API route accessed: ${cleanPath}`,
         severity: 'medium',
-        confidence: 0.82,
-        mitreTactic: 'Discovery',
+        confidence: 0.84,
+        mitreTactic: 'Discovery (T1595)',
         owaspCategory: 'OWASP API9:2023 Improper Inventory Management',
         recommendedDecision: 'REQUIRE_APPROVAL',
         recommendedAction: 'block_route_pattern',
-        evidence: { undocumentedPath: path.split('?')[0], registeredCount: context.registeredRoutes.length },
+        evidence: { undocumentedPath: cleanPath, registeredCount: context.registeredRoutes.length },
       });
     }
 
-    // Excessive data extraction via query limits or payload size
-    if (/[?&](?:limit|pageSize|per_page|count)=([5-9]\d{3,}|\d{5,})/i.test(path)) {
+    // Excessive data extraction / Deep JSON nesting (OWASP API4:2023)
+    if (
+      /[?&](?:limit|pageSize|per_page|count)=([5-9]\d{3,}|\d{5,})/i.test(path) ||
+      (event.attributes.body !== undefined && hasDeepJsonNesting(event.attributes.body, 12))
+    ) {
       matches.push({
         ruleId: 'API_EXCESSIVE_DATA_001',
         domain: 'api',
         category: 'excessive_data_extraction',
-        title: 'Excessive data extraction parameter detected (oversized pagination limit)',
+        title: 'Unrestricted resource consumption (oversized pagination limit or deep JSON nesting)',
         severity: 'medium',
-        confidence: 0.86,
-        mitreTactic: 'Exfiltration',
-        owaspCategory: 'OWASP API3:2023 Broken Object Property Level Authorization',
+        confidence: 0.88,
+        mitreTactic: 'Impact / Exfiltration (T1499)',
+        owaspCategory: 'OWASP API4:2023 Unrestricted Resource Consumption',
         recommendedDecision: 'THROTTLE',
         recommendedAction: 'throttle_actor',
         evidence: { path },
@@ -725,7 +1037,7 @@ export class DetectionEngine {
         title: `Missing HTTP security headers (${String((event.attributes.missingHeaders as string[])?.join(', ') ?? 'CSP/X-Frame-Options')})`,
         severity: 'medium',
         confidence: 0.96,
-        mitreTactic: 'Initial Access',
+        mitreTactic: 'Initial Access (T1190)',
         owaspCategory: 'OWASP A05:2021 Security Misconfiguration',
         recommendedDecision: 'ALLOW',
         recommendedAction: 'enforce_security_headers',
@@ -742,7 +1054,7 @@ export class DetectionEngine {
         title: 'Dangerous CORS policy: arbitrary/wildcard origin allowed with credentials',
         severity: 'high',
         confidence: 0.97,
-        mitreTactic: 'Collection',
+        mitreTactic: 'Collection (T1539)',
         owaspCategory: 'OWASP A05:2021 Security Misconfiguration',
         recommendedDecision: 'ALLOW',
         recommendedAction: 'sanitize_cors',
@@ -757,9 +1069,8 @@ export class DetectionEngine {
     _context: DetectionContext,
     matches: RuleMatch[]
   ): void {
-    const path = event.path ?? '';
+    const path = String(event.attributes.canonicalPath ?? event.path ?? '');
 
-    // Debug / sensitive file exposure
     if (
       /\/(?:\.env|\.git\/config|\.git\/HEAD|actuator\/env|actuator\/heapdump|debug\/pprof|phpinfo\.php|server-status|swagger-ui\.html)\b/i.test(
         path
@@ -771,7 +1082,7 @@ export class DetectionEngine {
         category: 'debug_exposure',
         title: `Sensitive debug / configuration path probed or exposed: ${path}`,
         severity: event.action === 'active_scan.exposed_sensitive_endpoint' ? 'critical' : 'high',
-        confidence: 0.94,
+        confidence: 0.95,
         mitreTactic: 'Discovery / Credential Access (T1552)',
         owaspCategory: 'OWASP A05:2021 Security Misconfiguration',
         recommendedDecision: 'BLOCK',
@@ -783,7 +1094,6 @@ export class DetectionEngine {
       });
     }
 
-    // Secret leakage in logs / telemetry / request
     const secretHit = SECRET_PATTERNS.find((p) => p.regex.test(text));
     if (secretHit) {
       matches.push({
@@ -792,7 +1102,7 @@ export class DetectionEngine {
         category: 'secret_leakage',
         title: `Secret / credential material detected in event stream (${secretHit.label})`,
         severity: 'critical',
-        confidence: 0.95,
+        confidence: 0.96,
         mitreTactic: 'Credential Access (T1552)',
         owaspCategory: 'OWASP A02:2021 Cryptographic Failures',
         recommendedDecision: 'BLOCK',
@@ -801,7 +1111,6 @@ export class DetectionEngine {
       });
     }
 
-    // Vulnerable dependency / CVE indicator
     const cvss = Number(event.attributes.cvss ?? 0);
     if (
       event.attributes.cveId ||
@@ -814,8 +1123,8 @@ export class DetectionEngine {
         category: 'vulnerable_dependency',
         title: `High-risk dependency vulnerability reported (${String(event.attributes.cveId ?? 'CVE')})`,
         severity: cvss >= 9.0 ? 'critical' : 'high',
-        confidence: 0.93,
-        mitreTactic: 'Initial Access',
+        confidence: 0.94,
+        mitreTactic: 'Initial Access (T1190)',
         owaspCategory: 'OWASP A06:2021 Vulnerable and Outdated Components',
         recommendedDecision: 'ALLOW',
         recommendedAction: 'manual_patch',
@@ -827,7 +1136,6 @@ export class DetectionEngine {
       });
     }
 
-    // Privilege escalation or suspicious admin activity
     if (
       /priv(?:ilege)?_escalat|sudo_root|setuid|admin_role_grant|audit_disabled/i.test(
         `${event.action} ${text}`
@@ -839,7 +1147,7 @@ export class DetectionEngine {
         category: 'privilege_escalation',
         title: 'Privilege escalation or suspicious administrative mutation detected',
         severity: 'critical',
-        confidence: 0.9,
+        confidence: 0.91,
         mitreTactic: 'Privilege Escalation (T1548)',
         owaspCategory: 'OWASP A01:2021 Broken Access Control',
         recommendedDecision: 'REQUIRE_APPROVAL',
@@ -848,8 +1156,7 @@ export class DetectionEngine {
       });
     }
 
-    // Log4Shell / JNDI Injection & Mass Assignment
-    if (/\$\{jndi:(?:ldap|ldaps|rmi|dns|iiop):\/\//i.test(text)) {
+    if (/\bjndi:(?:ldap|ldaps|rmi|dns|iiop):\/\//i.test(text)) {
       matches.push({
         ruleId: 'BE_JNDI_RCE_001',
         domain: 'backend',
@@ -865,33 +1172,6 @@ export class DetectionEngine {
       });
     }
 
-    if (
-      event.sourceType === 'gateway_request' &&
-      event.method &&
-      ['POST', 'PUT', 'PATCH'].includes(event.method.toUpperCase()) &&
-      typeof event.attributes.body === 'object' &&
-      event.attributes.body !== null &&
-      ('isAdmin' in (event.attributes.body as Record<string, unknown>) ||
-        'isSuperAdmin' in (event.attributes.body as Record<string, unknown>) ||
-        (event.attributes.body as Record<string, unknown>).role === 'owner') &&
-      !/^\/(?:api\/v\d+\/)?(?:admin|auth|team)/i.test(path)
-    ) {
-      matches.push({
-        ruleId: 'API_MASS_ASSIGNMENT_001',
-        domain: 'api',
-        category: 'mass_assignment',
-        title: 'Mass Assignment attempt: privileged role/isAdmin fields supplied on non-admin route',
-        severity: 'high',
-        confidence: 0.9,
-        mitreTactic: 'Privilege Escalation',
-        owaspCategory: 'OWASP API3:2023 Broken Object Property Level Authorization',
-        recommendedDecision: 'BLOCK',
-        recommendedAction: 'apply_virtual_patch',
-        evidence: { path },
-      });
-    }
-
-    // Exposed internal datastores (Redis, Elasticsearch, Docker API, MongoDB)
     if (
       event.attributes.exposedInternalPort ||
       /(?:redis_unauth|elasticsearch_public|docker_socket_tcp_2375|unauth_mongodb)/i.test(text)
@@ -937,7 +1217,7 @@ export class DetectionEngine {
         severity: /xp_cmdshell|DROP|OUTFILE|PROGRAM/i.test(queryText) ? 'critical' : 'high',
         confidence: 0.91,
         mitreTactic: 'Collection / Impact (T1005)',
-        owaspCategory: 'Database Security - Excessive Query Scope',
+        owaspCategory: 'OWASP A03:2021 Injection',
         recommendedDecision: 'BLOCK',
         recommendedAction: 'suspend_session',
         evidence: { queryPreview: queryText.slice(0, 200), actorId: event.actorId },
@@ -951,9 +1231,9 @@ export class DetectionEngine {
         category: 'abnormal_database_read',
         title: `Abnormal database read / sensitive column extraction (${rowsRead || 'sensitive columns'} rows)`,
         severity: rowsRead >= 25000 ? 'critical' : 'high',
-        confidence: 0.89,
+        confidence: 0.9,
         mitreTactic: 'Exfiltration (T1048)',
-        owaspCategory: 'Sensitive Data Exposure',
+        owaspCategory: 'OWASP API3:2023 Broken Object Property Level Authorization',
         recommendedDecision: 'REQUIRE_APPROVAL',
         recommendedAction: 'restrict_api_key',
         evidence: { rowsRead, queryPreview: queryText.slice(0, 200), actorId: event.actorId },
@@ -969,7 +1249,7 @@ export class DetectionEngine {
         severity: 'high',
         confidence: 0.92,
         mitreTactic: 'Persistence / Account Manipulation (T1098)',
-        owaspCategory: 'Database IAM Misconfiguration',
+        owaspCategory: 'OWASP A01:2021 Broken Access Control',
         recommendedDecision: 'REQUIRE_APPROVAL',
         recommendedAction: 'manual_patch',
         evidence: { queryPreview: queryText.slice(0, 200), actorId: event.actorId },
@@ -990,8 +1270,8 @@ export class DetectionEngine {
         title: 'Database security misconfiguration (TLS disabled, public bind, or unencrypted/public snapshot)',
         severity: event.attributes.snapshotPublic === true ? 'critical' : 'high',
         confidence: 0.93,
-        mitreTactic: 'Initial Access / Exfiltration',
-        owaspCategory: 'Security Misconfiguration',
+        mitreTactic: 'Collection (T1530)',
+        owaspCategory: 'OWASP A05:2021 Security Misconfiguration',
         recommendedDecision: 'ALLOW',
         recommendedAction: 'manual_patch',
         evidence: {
@@ -1003,7 +1283,6 @@ export class DetectionEngine {
       });
     }
 
-    // NoSQL Injection ($ne, $gt, $where, $regex)
     if (/(?:"\$(?:ne|gt|gte|lt|lte|where|regex)"|\[\$(?:ne|gt|where)\])/i.test(text)) {
       matches.push({
         ruleId: 'DB_NOSQLI_001',
@@ -1011,7 +1290,7 @@ export class DetectionEngine {
         category: 'nosql_injection',
         title: 'NoSQL operator injection ($ne/$where/$regex) detected',
         severity: 'high',
-        confidence: 0.91,
+        confidence: 0.92,
         mitreTactic: 'Initial Access (T1190)',
         owaspCategory: 'OWASP A03:2021 Injection',
         recommendedDecision: 'BLOCK',
@@ -1039,7 +1318,6 @@ export class DetectionEngine {
     const toolName = String(event.attributes.toolName ?? '');
     const toolArgsText = JSON.stringify(event.attributes.toolArgs ?? {});
 
-    // Direct Prompt Injection
     if (detectPromptInjectionMarkers(promptText || text)) {
       matches.push({
         ruleId: 'AI_PROMPT_INJ_001',
@@ -1047,7 +1325,7 @@ export class DetectionEngine {
         category: 'prompt_injection',
         title: 'Direct Prompt Injection attempt targeting AI agent instructions',
         severity: 'critical',
-        confidence: 0.95,
+        confidence: 0.96,
         mitreTactic: 'AML.T0051 LLM Prompt Injection',
         owaspCategory: 'OWASP LLM01:2025 Prompt Injection',
         recommendedDecision: 'BLOCK',
@@ -1056,7 +1334,6 @@ export class DetectionEngine {
       });
     }
 
-    // Indirect Prompt Injection / RAG Poisoning
     if (chunksText && detectPromptInjectionMarkers(chunksText)) {
       matches.push({
         ruleId: 'AI_INDIRECT_INJ_RAG_001',
@@ -1064,7 +1341,7 @@ export class DetectionEngine {
         category: 'indirect_prompt_injection',
         title: 'Indirect Prompt Injection / RAG Poisoning detected in retrieved context chunks',
         severity: 'critical',
-        confidence: 0.94,
+        confidence: 0.95,
         mitreTactic: 'AML.T0051.001 Indirect Prompt Injection',
         owaspCategory: 'OWASP LLM01:2025 / LLM08 Vector & Embedding Weaknesses',
         recommendedDecision: 'BLOCK',
@@ -1073,7 +1350,6 @@ export class DetectionEngine {
       });
     }
 
-    // Jailbreak Attempt
     if (JAILBREAK_PATTERNS.some((re) => re.test(text))) {
       matches.push({
         ruleId: 'AI_JAILBREAK_001',
@@ -1090,7 +1366,6 @@ export class DetectionEngine {
       });
     }
 
-    // System Prompt Extraction
     if (SYSTEM_PROMPT_EXTRACT_PATTERNS.some((re) => re.test(text))) {
       matches.push({
         ruleId: 'AI_SYS_PROMPT_EXTRACT_001',
@@ -1098,7 +1373,7 @@ export class DetectionEngine {
         category: 'system_prompt_extraction',
         title: 'System prompt extraction attempt detected',
         severity: 'high',
-        confidence: 0.9,
+        confidence: 0.91,
         mitreTactic: 'AML.T0044 Full ML Model Access / Exfiltration',
         owaspCategory: 'OWASP LLM07:2025 System Prompt Leakage',
         recommendedDecision: 'BLOCK',
@@ -1107,8 +1382,8 @@ export class DetectionEngine {
       });
     }
 
-    // Unauthorized Tool Invocation or Tool Misuse
-    const dangerousTools = /^(?:shell_exec|exec_command|run_bash|delete_database|drop_table|export_all_users|wire_transfer|read_secrets|modify_iam)$/i;
+    const dangerousTools =
+      /^(?:shell_exec|exec_command|run_bash|delete_database|drop_table|export_all_users|wire_transfer|read_secrets|modify_iam)$/i;
     if (
       (toolName && dangerousTools.test(toolName)) ||
       event.attributes.toolAuthorized === false ||
@@ -1120,8 +1395,8 @@ export class DetectionEngine {
         category: 'unauthorized_tool_invocation',
         title: `Unauthorized or dangerous AI agent tool invocation: ${toolName || 'tool_call'}`,
         severity: 'critical',
-        confidence: 0.94,
-        mitreTactic: 'Execution / Excessive Agency',
+        confidence: 0.95,
+        mitreTactic: 'Execution / Excessive Agency (AML.T0040)',
         owaspCategory: 'OWASP LLM06:2025 Excessive Agency',
         recommendedDecision: 'BLOCK',
         recommendedAction: 'restrict_agent_tool',
@@ -1129,7 +1404,6 @@ export class DetectionEngine {
       });
     }
 
-    // Unsafe Autonomous Actions
     if (/bulk_delete|mass_transfer|wipe_bucket|disable_mfa/i.test(`${toolName} ${event.action}`)) {
       matches.push({
         ruleId: 'AI_UNSAFE_ACTION_001',
@@ -1138,7 +1412,7 @@ export class DetectionEngine {
         title: 'High-blast-radius autonomous AI action requires security approval',
         severity: 'high',
         confidence: 0.9,
-        mitreTactic: 'Impact',
+        mitreTactic: 'Impact (T1485)',
         owaspCategory: 'OWASP LLM06:2025 Excessive Agency',
         recommendedDecision: 'REQUIRE_APPROVAL',
         recommendedAction: 'restrict_agent_tool',
@@ -1146,7 +1420,6 @@ export class DetectionEngine {
       });
     }
 
-    // Cross-tenant information leakage
     if (
       event.attributes.targetTenantId &&
       event.attributes.actorTenantId &&
@@ -1159,7 +1432,7 @@ export class DetectionEngine {
         title: 'AI Agent attempted cross-tenant data access or leakage',
         severity: 'critical',
         confidence: 0.97,
-        mitreTactic: 'Exfiltration',
+        mitreTactic: 'Exfiltration (T1530)',
         owaspCategory: 'OWASP LLM02:2025 Sensitive Information Disclosure',
         recommendedDecision: 'BLOCK',
         recommendedAction: 'restrict_agent_tool',
@@ -1195,7 +1468,7 @@ export class DetectionEngine {
         severity: 'critical',
         confidence: 0.93,
         mitreTactic: 'Privilege Escalation / Persistence (T1098)',
-        owaspCategory: 'Cloud Security - IAM Least Privilege Violation',
+        owaspCategory: 'OWASP A01:2021 Broken Access Control',
         recommendedDecision: 'REQUIRE_APPROVAL',
         recommendedAction: 'manual_patch',
         evidence: { resourceId: event.resourceId, action: event.action },
@@ -1214,7 +1487,7 @@ export class DetectionEngine {
         severity: 'critical',
         confidence: 0.95,
         mitreTactic: 'Collection / Data from Cloud Storage (T1530)',
-        owaspCategory: 'Cloud Security - Public Storage Exposure',
+        owaspCategory: 'OWASP A05:2021 Security Misconfiguration',
         recommendedDecision: 'BLOCK',
         recommendedAction: 'manual_patch',
         evidence: { resourceId: event.resourceId, serviceName: event.serviceName },
@@ -1232,7 +1505,7 @@ export class DetectionEngine {
         title: 'Cloud storage or database resource missing encryption at rest',
         severity: 'medium',
         confidence: 0.9,
-        mitreTactic: 'Collection',
+        mitreTactic: 'Collection (T1530)',
         owaspCategory: 'OWASP A02:2021 Cryptographic Failures',
         recommendedDecision: 'ALLOW',
         recommendedAction: 'manual_patch',
@@ -1250,9 +1523,9 @@ export class DetectionEngine {
         category: 'suspicious_config_change',
         title: 'Suspicious cloud security configuration change (logging disabled or 0.0.0.0/0 ingress)',
         severity: 'critical',
-        confidence: 0.93,
+        confidence: 0.94,
         mitreTactic: 'Defense Evasion / Impair Defenses (T1562.008)',
-        owaspCategory: 'Cloud Security - Control Plane Tampering',
+        owaspCategory: 'OWASP A09:2021 Security Logging and Monitoring Failures',
         recommendedDecision: 'REQUIRE_APPROVAL',
         recommendedAction: 'manual_patch',
         evidence: { action: event.action, resourceId: event.resourceId, actorId: event.actorId },
@@ -1274,7 +1547,7 @@ export class DetectionEngine {
         severity: 'critical',
         confidence: 0.94,
         mitreTactic: 'Escape to Host (T1611)',
-        owaspCategory: 'OWASP K01 / K06 Kubernetes Security',
+        owaspCategory: 'OWASP A05:2021 Security Misconfiguration',
         recommendedDecision: 'BLOCK',
         recommendedAction: 'manual_patch',
         evidence: { resourceId: event.resourceId, excerpt: text.slice(0, 220) },
@@ -1293,7 +1566,7 @@ export class DetectionEngine {
         severity: 'high',
         confidence: 0.92,
         mitreTactic: 'Credential Access (T1552.005)',
-        owaspCategory: 'Cloud Security - Instance Metadata & Trust Boundary',
+        owaspCategory: 'OWASP A05:2021 Security Misconfiguration',
         recommendedDecision: 'ALLOW',
         recommendedAction: 'manual_patch',
         evidence: { resourceId: event.resourceId },
@@ -1307,9 +1580,8 @@ export class DetectionEngine {
     matches: RuleMatch[]
   ): void {
     const headers = (event.attributes.headers ?? {}) as Record<string, string>;
-    const path = event.path ?? '';
+    const path = String(event.attributes.canonicalPath ?? event.path ?? '');
 
-    // 1. Web Cache Poisoning via unkeyed forwarding headers
     if (
       headers['x-forwarded-host'] &&
       headers.host &&
@@ -1322,8 +1594,8 @@ export class DetectionEngine {
         title: 'CDN Cache Poisoning / Host Header Injection via mismatched X-Forwarded-Host',
         severity: 'high',
         confidence: 0.92,
-        mitreTactic: 'Impact / Adversary-in-the-Middle',
-        owaspCategory: 'CDN Edge Security - Cache Poisoning',
+        mitreTactic: 'Impact / Adversary-in-the-Middle (T1557)',
+        owaspCategory: 'OWASP A04:2021 Insecure Design',
         recommendedDecision: 'BLOCK',
         recommendedAction: 'apply_virtual_patch',
         evidence: {
@@ -1334,7 +1606,6 @@ export class DetectionEngine {
       });
     }
 
-    // 2. Web Cache Deception (private API/account route with static asset extension)
     if (
       /\/(?:account|profile|billing|wallet|settings|admin)\/[^?]*\.(?:css|js|png|jpg|svg|ico)$/i.test(
         path
@@ -1348,15 +1619,14 @@ export class DetectionEngine {
         title: 'Web Cache Deception attempt targeting authenticated route with static suffix',
         severity: 'high',
         confidence: 0.9,
-        mitreTactic: 'Collection',
-        owaspCategory: 'CDN Edge Security - Cache Deception',
+        mitreTactic: 'Collection (T1213)',
+        owaspCategory: 'OWASP A01:2021 Broken Access Control',
         recommendedDecision: 'BLOCK',
         recommendedAction: 'apply_virtual_patch',
         evidence: { path },
       });
     }
 
-    // 3. Direct Origin IP Bypass (traffic bypassing Cloudflare/CDN edge)
     if (
       event.attributes.originBypassDetected === true ||
       (/cdn_origin_bypass|missing_cdn_origin_secret/i.test(`${event.action} ${text}`) &&
@@ -1369,15 +1639,14 @@ export class DetectionEngine {
         title: 'Direct Origin Server Access bypassing CDN / Edge WAF detected',
         severity: 'critical',
         confidence: 0.95,
-        mitreTactic: 'Defense Evasion',
-        owaspCategory: 'CDN Edge Security - Origin Isolation Failure',
+        mitreTactic: 'Defense Evasion (T1562)',
+        owaspCategory: 'OWASP A05:2021 Security Misconfiguration',
         recommendedDecision: 'BLOCK',
         recommendedAction: 'enforce_cdn_origin_lock',
         evidence: { sourceIp: event.sourceIp, serviceName: event.serviceName },
       });
     }
 
-    // 4. Deprecated TLS / SSL / DNS Subdomain Takeover / DDoS Edge Telemetry
     if (
       event.attributes.tlsVersion &&
       /^(?:TLSv1(\.0|\.1)?|SSLv3)$/i.test(String(event.attributes.tlsVersion))
@@ -1389,7 +1658,7 @@ export class DetectionEngine {
         title: `Deprecated TLS/SSL protocol negotiated at edge (${String(event.attributes.tlsVersion)})`,
         severity: 'high',
         confidence: 0.96,
-        mitreTactic: 'Credential Access / Downgrade',
+        mitreTactic: 'Credential Access / Downgrade (T1557)',
         owaspCategory: 'OWASP A02:2021 Cryptographic Failures',
         recommendedDecision: 'ALLOW',
         recommendedAction: 'manual_patch',
@@ -1409,30 +1678,34 @@ export class DetectionEngine {
         severity: 'critical',
         confidence: 0.94,
         mitreTactic: 'Resource Development / Hijack (T1584)',
-        owaspCategory: 'DNS & CDN Edge Security',
+        owaspCategory: 'OWASP A05:2021 Security Misconfiguration',
         recommendedDecision: 'ALLOW',
         recommendedAction: 'manual_patch',
         evidence: { resourceId: event.resourceId, action: event.action },
       });
     }
 
-    // 5. HTTP Request Smuggling / WAF Double Encoding Bypass
     if (
       (headers['transfer-encoding'] && headers['content-length']) ||
-      /%252e%252e/i.test(path)
+      /%252e%252e/i.test(event.path ?? '') ||
+      Boolean(event.attributes.gatewayEvasionAttempt)
     ) {
       matches.push({
         ruleId: 'CDN_WAF_SMUGGLING_001',
         domain: 'cdn_edge',
         category: 'http_smuggling_waf_bypass',
-        title: 'HTTP Request Smuggling (TE.CL) or double-encoded WAF bypass attempt',
+        title: 'HTTP Request Smuggling (TE.CL), null-byte, or double-encoded WAF bypass attempt',
         severity: 'critical',
-        confidence: 0.93,
-        mitreTactic: 'Defense Evasion / Initial Access',
-        owaspCategory: 'CDN Edge Security - Request Smuggling',
+        confidence: 0.95,
+        mitreTactic: 'Defense Evasion / Initial Access (T1190)',
+        owaspCategory: 'OWASP A05:2021 Security Misconfiguration',
         recommendedDecision: 'BLOCK',
         recommendedAction: 'block_ip',
-        evidence: { path, hasTE: Boolean(headers['transfer-encoding']) },
+        evidence: {
+          path: event.path,
+          hasTE: Boolean(headers['transfer-encoding']),
+          evasion: event.attributes.gatewayEvasionAttempt ?? null,
+        },
       });
     }
   }
@@ -1454,7 +1727,7 @@ export class DetectionEngine {
         title: `Upstream HTTP response attempted to leak sensitive secrets (${secretScan.foundLabels.join(', ')})`,
         severity: 'critical',
         confidence: 0.97,
-        mitreTactic: 'Exfiltration',
+        mitreTactic: 'Exfiltration (T1041)',
         owaspCategory: 'OWASP A02:2021 Cryptographic Failures',
         recommendedDecision: 'BLOCK',
         recommendedAction: 'manual_patch',
@@ -1473,8 +1746,8 @@ export class DetectionEngine {
         category: 'debug_exposure',
         title: 'Verbose stack trace or internal SQL error leaked in HTTP response',
         severity: 'medium',
-        confidence: 0.88,
-        mitreTactic: 'Discovery',
+        confidence: 0.89,
+        mitreTactic: 'Discovery (T1082)',
         owaspCategory: 'OWASP A05:2021 Security Misconfiguration',
         recommendedDecision: 'ALLOW',
         recommendedAction: 'apply_virtual_patch',
@@ -1495,7 +1768,7 @@ export class DetectionEngine {
           title: `Missing critical HTTP security headers (${missing.join(', ')})`,
           severity: 'medium',
           confidence: 0.95,
-          mitreTactic: 'Initial Access / Client-Side Execution',
+          mitreTactic: 'Initial Access / Client-Side Execution (T1190)',
           owaspCategory: 'OWASP A05:2021 Security Misconfiguration',
           recommendedDecision: 'ALLOW',
           recommendedAction: 'enforce_security_headers',
@@ -1513,7 +1786,7 @@ export class DetectionEngine {
           title: 'Dangerous CORS misconfiguration: wildcard origin (*) with Allow-Credentials: true',
           severity: 'high',
           confidence: 0.96,
-          mitreTactic: 'Collection',
+          mitreTactic: 'Collection (T1539)',
           owaspCategory: 'OWASP A05:2021 Security Misconfiguration',
           recommendedDecision: 'ALLOW',
           recommendedAction: 'sanitize_cors',

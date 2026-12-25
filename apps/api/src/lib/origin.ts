@@ -8,6 +8,7 @@ export function isAllowedFrontendOrigin(
   config: AegisConfig
 ): boolean {
   if (!origin) return true;
-  if (origin === config.frontendUrl) return true;
-  return LAN_ORIGIN_RE.test(origin);
+  if (origin === config.frontendUrl || config.allowedOrigins.has(origin)) return true;
+  if (config.allowLanOrigins && LAN_ORIGIN_RE.test(origin)) return true;
+  return false;
 }

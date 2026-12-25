@@ -211,10 +211,21 @@ export class PolicyAndProtectionService {
     projectId: string;
     key: string;
     limitPerMinute: number;
+    windowMs?: number;
   }): { exceeded: boolean; remaining: number; resetMs: number } {
     const now = Date.now();
-    const windowMs = 60_000;
+    const windowMs = params.windowMs ?? 60_000;
     const bucketKey = `${params.orgId}:${params.projectId}:${params.key}`;
+
+    // Memory DoS safeguard: prune expired buckets if map grows large under distributed flood
+    if (this.rateBuckets.size > 5000) {
+      for (const [k, b] of this.rateBuckets.entries()) {
+        if (b.timestamps.every((t) => now - t >= windowMs)) {
+          this.rateBuckets.delete(k);
+        }
+      }
+    }
+
     const bucket = this.rateBuckets.get(bucketKey) ?? { timestamps: [] };
     bucket.timestamps = bucket.timestamps.filter((t) => now - t < windowMs);
     bucket.timestamps.push(now);
