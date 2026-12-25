@@ -239,7 +239,7 @@ export interface IncidentInvestigation {
   fixPatch: FixPatchSuggestion | null;
   unverifiedGaps: string[];
   analystSteps: AnalystStepLog[];
-  analystEngine: 'local-autonomous-analyst-v1' | 'gemini-enriched-analyst-v1';
+  analystEngine: string;
   promptInjectionNeutralized: boolean;
   verificationStatus: 'pending' | 'monitoring' | 'verified' | 'regressed';
   verificationNotes: string | null;
@@ -369,4 +369,37 @@ export interface GatewayInspectionResult {
   rateLimitResetMs: number;
   signedContextHeader: string;
   latencyMs: number;
+}
+
+export type AiLlmProvider =
+  | 'auto'
+  | 'openai'
+  | 'anthropic'
+  | 'gemini'
+  | 'groq'
+  | 'openrouter'
+  | 'deepseek'
+  | 'xai'
+  | 'mistral'
+  | 'cohere'
+  | 'ollama'
+  | 'custom_openai_compatible';
+
+export interface AiProviderKeyRecord {
+  id: string;
+  scope: 'platform' | 'organization';
+  orgId: string | null;
+  provider: Exclude<AiLlmProvider, 'auto'>;
+  label: string;
+  keyHint: string;
+  model: string;
+  baseUrl: string;
+  priority: number;
+  enabled: boolean;
+  status: 'configured' | 'connected' | 'error' | 'disabled';
+  lastError: string | null;
+  lastTestedAt: string | null;
+  lastUsedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
 }

@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import {
+  CreateAiProviderKeySchema,
   CreateApiKeySchema,
   CreateAssetSchema,
   CreatePolicyRuleSchema,
@@ -10,6 +11,7 @@ import {
   NotificationChannelConfigSchema,
   RegisterOrgSchema,
   TriggerVulnerabilityScanSchema,
+  UpdateAiProviderKeySchema,
   UpdateAutomationSettingsSchema,
   UpdateOrgSecuritySettingsSchema,
   UpdateProjectSchema,
@@ -21,7 +23,7 @@ import { isAllowedFrontendOrigin } from '../lib/origin.js';
 import { validateOutboundUrl } from '../lib/ssrf.js';
 
 export function registerCustomerRoutes(app: FastifyInstance, services: AegisServices): void {
-  const { db, config, auth, audit, analyst, policy, scoring, reporting, scanner, scheduler } =
+  const { db, config, auth, audit, analyst, policy, scoring, reporting, scanner, scheduler, aiProviders } =
     services;
 
   // --- AUTHENTICATION & ORG REGISTRATION ---
@@ -725,8 +727,82 @@ export function registerCustomerRoutes(app: FastifyInstance, services: AegisServ
   });
 
   app.get('/api/v1/integrations/status', async (req) => {
-    auth.authenticateRequest(req);
-    return { providers: reporting.getIntegrationProvidersStatus() };
+    const ctx = auth.authenticateRequest(req);
+    return { providers: reporting.getIntegrationProvidersStatus(ctx.orgId) };
+  });
+
+  // --- ORGANIZATION AI PROVIDER API KEYS (BYOK: OpenAI, Claude, Gemini, Groq, Custom) ---
+  app.get('/api/v1/ai-providers', async (req) => {
+    const ctx = auth.authenticateRequest(req);
+    return {
+      keys: aiProviders.listKeys({ scope: 'organization', orgId: ctx.orgId }),
+      catalog: aiProviders.getCatalog(),
+      summary: aiProviders.getActiveSummary(ctx.orgId),
+    };
+  });
+
+  app.post('/api/v1/ai-providers', async (req, reply) => {
+    const ctx = auth.authenticateRequest(req);
+    auth.requireRole(ctx, ['owner', 'admin']);
+    const body = CreateAiProviderKeySchema.parse(req.body);
+    const created = await aiProviders.addKey({
+      scope: 'organization',
+      orgId: ctx.orgId!,
+      ...body,
+    });
+    audit.record({
+      orgId: ctx.orgId,
+      actorUserId: ctx.userId,
+      actorEmail: ctx.email,
+      actorRole: ctx.role,
+      scope: 'org',
+      action: 'org.ai_provider_key_added',
+      targetType: 'ai_provider_key',
+      targetId: created.id,
+      metadata: { provider: created.provider, label: created.label, model: created.model },
+      sourceIp: req.ip,
+    });
+    return reply.code(201).send({ key: created });
+  });
+
+  app.patch('/api/v1/ai-providers/:id', async (req) => {
+    const ctx = auth.authenticateRequest(req);
+    auth.requireRole(ctx, ['owner', 'admin']);
+    const { id } = req.params as { id: string };
+    const body = UpdateAiProviderKeySchema.parse(req.body);
+    const updated = await aiProviders.updateKey({
+      id,
+      scope: 'organization',
+      orgId: ctx.orgId!,
+      patch: body,
+    });
+    return { key: updated };
+  });
+
+  app.post('/api/v1/ai-providers/:id/test', async (req) => {
+    const ctx = auth.authenticateRequest(req);
+    auth.requireRole(ctx, ['owner', 'admin', 'analyst']);
+    const { id } = req.params as { id: string };
+    return aiProviders.testKey({ id, scope: 'organization', orgId: ctx.orgId! });
+  });
+
+  app.delete('/api/v1/ai-providers/:id', async (req) => {
+    const ctx = auth.authenticateRequest(req);
+    auth.requireRole(ctx, ['owner', 'admin']);
+    const { id } = req.params as { id: string };
+    aiProviders.deleteKey({ id, scope: 'organization', orgId: ctx.orgId! });
+    audit.record({
+      orgId: ctx.orgId,
+      actorUserId: ctx.userId,
+      actorEmail: ctx.email,
+      actorRole: ctx.role,
+      scope: 'org',
+      action: 'org.ai_provider_key_deleted',
+      targetType: 'ai_provider_key',
+      targetId: id,
+      sourceIp: req.ip,
+    });
+    return { ok: true };
   });
 
   app.get('/api/v1/notifications/channels', async (req) => {

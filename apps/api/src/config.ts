@@ -52,6 +52,16 @@ export interface AegisConfig {
   platformOwnerEmail: string;
   platformOwnerPassword: string;
   geminiApiKey: string | null;
+  aiEnvKeys: {
+    openai: string | null;
+    anthropic: string | null;
+    gemini: string | null;
+    groq: string | null;
+    openrouter: string | null;
+    deepseek: string | null;
+    xai: string | null;
+    mistral: string | null;
+  };
   integrations: {
     googleSheetsClientEmail: string | null;
     googleSheetsPrivateKey: string | null;
@@ -95,6 +105,16 @@ export function loadConfig(overrides: Partial<AegisConfig> = {}): AegisConfig {
     platformOwnerEmail: process.env.AEGIS_PLATFORM_OWNER_EMAIL ?? 'admin@securax.io',
     platformOwnerPassword: process.env.AEGIS_PLATFORM_OWNER_PASSWORD ?? 'admin123',
     geminiApiKey: process.env.GEMINI_API_KEY?.trim() || null,
+    aiEnvKeys: {
+      openai: process.env.OPENAI_API_KEY?.trim() || null,
+      anthropic: process.env.ANTHROPIC_API_KEY?.trim() || null,
+      gemini: process.env.GEMINI_API_KEY?.trim() || null,
+      groq: process.env.GROQ_API_KEY?.trim() || null,
+      openrouter: process.env.OPENROUTER_API_KEY?.trim() || null,
+      deepseek: process.env.DEEPSEEK_API_KEY?.trim() || null,
+      xai: process.env.XAI_API_KEY?.trim() || null,
+      mistral: process.env.MISTRAL_API_KEY?.trim() || null,
+    },
     integrations: {
       googleSheetsClientEmail: process.env.GOOGLE_SHEETS_CLIENT_EMAIL?.trim() || null,
       googleSheetsPrivateKey: process.env.GOOGLE_SHEETS_PRIVATE_KEY?.trim() || null,

@@ -12,6 +12,7 @@ import {
   LogOut,
   Radio,
 } from 'lucide-react';
+import { AiProviderKeysPanel } from '@/components/AiProviderKeysPanel';
 import { SecuraxCompactBrand } from '@/components/SecuraxLogo';
 import { IntegrationBadge, SeverityBadge } from '@/components/StatusBadge';
 import { apiFetch, getApiBase, getStoredToken, setStoredToken } from '@/lib/api';
@@ -350,6 +351,9 @@ export default function PlatformConsolePage() {
             </div>
           </div>
         </div>
+
+        {/* Universal AI Engine Keys (OpenAI, Claude, Gemini, Groq, OpenRouter, Custom) */}
+        <AiProviderKeysPanel mode="platform" onChanged={loadPlatform} />
 
         {/* Customer Organizations */}
         <div className="rounded-xl border border-[#1d232d] bg-[#0b0d12] p-5">

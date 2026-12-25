@@ -10,6 +10,7 @@ import { isAllowedFrontendOrigin } from './lib/origin.js';
 import { registerCustomerRoutes } from './routes/customer.js';
 import { registerGatewayAndTelemetryRoutes } from './routes/gateway-telemetry.js';
 import { registerPlatformRoutes } from './routes/platform.js';
+import { AiProviderService } from './services/ai-providers.js';
 import { CentralAiSecurityAnalyst } from './services/analyst.js';
 import { AuditService } from './services/audit.js';
 import { AuthService } from './services/auth.js';
@@ -32,6 +33,7 @@ export interface AegisServices {
   detection: DetectionEngine;
   scoring: RiskScoringService;
   policy: PolicyAndProtectionService;
+  aiProviders: AiProviderService;
   analyst: CentralAiSecurityAnalyst;
   queue: BackgroundJobQueue;
   telemetry: TelemetryService;
@@ -55,7 +57,8 @@ export async function buildApp(
   const detection = new DetectionEngine(db);
   const scoring = new RiskScoringService(db);
   const policy = new PolicyAndProtectionService(db, audit, scoring);
-  const analyst = new CentralAiSecurityAnalyst(db, config, policy, scoring);
+  const aiProviders = new AiProviderService(db, config);
+  const analyst = new CentralAiSecurityAnalyst(db, config, policy, scoring, aiProviders);
   const queue = new BackgroundJobQueue(db);
 
   queue.register('investigate_event', async (payload) => {
@@ -67,7 +70,7 @@ export async function buildApp(
 
   const telemetry = new TelemetryService(db, detection, analyst, queue);
   const gateway = new SecurityGatewayService(db, config, detection, policy, analyst, queue);
-  const reporting = new ReportingAndNotificationService(db, config, scoring);
+  const reporting = new ReportingAndNotificationService(db, config, scoring, aiProviders);
   const scanner = new VulnerabilityScannerService(db, config, telemetry);
   const scheduler = new AutomationSchedulerService(db, scanner, analyst, policy, reporting);
 
@@ -84,6 +87,7 @@ export async function buildApp(
     detection,
     scoring,
     policy,
+    aiProviders,
     analyst,
     queue,
     telemetry,

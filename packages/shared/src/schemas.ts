@@ -259,3 +259,37 @@ export const TriggerVulnerabilityScanSchema = z.object({
   includeActiveHttpChecks: z.boolean().default(true),
   includeInfraAndLogAudit: z.boolean().default(true),
 });
+
+export const AiLlmProviderSchema = z.enum([
+  'auto',
+  'openai',
+  'anthropic',
+  'gemini',
+  'groq',
+  'openrouter',
+  'deepseek',
+  'xai',
+  'mistral',
+  'cohere',
+  'ollama',
+  'custom_openai_compatible',
+]);
+
+export const CreateAiProviderKeySchema = z.object({
+  provider: AiLlmProviderSchema.default('auto'),
+  label: z.string().min(2).max(120),
+  apiKey: z.string().max(512).default(''),
+  model: z.string().max(160).optional(),
+  baseUrl: z.string().max(512).optional().nullable(),
+  priority: z.number().int().min(1).max(1000).default(100),
+  enabled: z.boolean().default(true),
+});
+
+export const UpdateAiProviderKeySchema = z.object({
+  label: z.string().min(2).max(120).optional(),
+  apiKey: z.string().max(512).optional(),
+  model: z.string().min(1).max(160).optional(),
+  baseUrl: z.string().max(512).optional().nullable(),
+  priority: z.number().int().min(1).max(1000).optional(),
+  enabled: z.boolean().optional(),
+});

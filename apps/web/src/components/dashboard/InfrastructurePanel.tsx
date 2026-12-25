@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { Key, Plus, Server, Trash2, Users } from 'lucide-react';
+import { AiProviderKeysPanel } from '@/components/AiProviderKeysPanel';
 import { apiFetch } from '@/lib/api';
 import type { DashboardBundle } from './types';
 
@@ -451,6 +452,9 @@ export function InfrastructurePanel({
           </div>
         </div>
       </div>
+
+      {/* BYOK AI Provider API Keys */}
+      <AiProviderKeysPanel mode="organization" onChanged={onRefresh} />
 
       {/* Organization Audit Trail */}
       <div className="rounded-xl border border-[#1d232d] bg-[#0b0d12] p-5">

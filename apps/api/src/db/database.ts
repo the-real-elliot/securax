@@ -404,6 +404,27 @@ function migrateSchema(db: DatabaseSync): void {
       created_at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_auto_runs_org ON automation_runs(org_id, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS ai_provider_keys (
+      id TEXT PRIMARY KEY,
+      scope TEXT NOT NULL,
+      org_id TEXT REFERENCES organizations(id) ON DELETE CASCADE,
+      provider TEXT NOT NULL,
+      label TEXT NOT NULL,
+      api_key_enc TEXT NOT NULL,
+      key_hint TEXT NOT NULL,
+      model TEXT NOT NULL,
+      base_url TEXT NOT NULL,
+      priority INTEGER NOT NULL DEFAULT 100,
+      enabled INTEGER NOT NULL DEFAULT 1,
+      status TEXT NOT NULL DEFAULT 'configured',
+      last_error TEXT,
+      last_tested_at TEXT,
+      last_used_at TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_ai_keys_lookup ON ai_provider_keys(scope, org_id, enabled, priority);
   `);
 
   const ensureColumn = (table: string, col: string, ddl: string) => {

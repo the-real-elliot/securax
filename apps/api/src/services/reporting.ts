@@ -15,6 +15,7 @@ import {
 } from '../lib/crypto.js';
 import { securityEventBus } from '../lib/events-bus.js';
 import { validateOutboundUrl } from '../lib/ssrf.js';
+import type { AiProviderService } from './ai-providers.js';
 import type { RiskScoringService } from './scoring.js';
 import { buildXlsxWorkbook } from './xlsx.js';
 
@@ -30,18 +31,21 @@ export class ReportingAndNotificationService {
   constructor(
     private readonly db: DatabaseSync,
     private readonly config: AegisConfig,
-    private readonly scoring: RiskScoringService
+    private readonly scoring: RiskScoringService,
+    private readonly aiProviders?: AiProviderService
   ) {}
 
-  getIntegrationProvidersStatus() {
+  getIntegrationProvidersStatus(orgId?: string | null) {
+    const aiSummary = this.aiProviders?.getActiveSummary(orgId);
+    const hasAiKey = (aiSummary?.connectedCount ?? 0) > 0 || Boolean(this.config.geminiApiKey);
     return {
       aiAnalystEnrichment: {
-        provider: 'Gemini API',
-        status: this.config.geminiApiKey ? 'connected' : 'pending_credentials',
+        provider: 'Universal AI Engine (OpenAI / Claude / Gemini / Custom)',
+        status: hasAiKey ? 'connected' : 'pending_credentials',
         localFallbackActive: true,
-        note: this.config.geminiApiKey
-          ? 'External Gemini analyst enrichment active'
-          : 'Running local-autonomous-analyst-v1; set GEMINI_API_KEY for LLM enrichment',
+        note: hasAiKey
+          ? `Active AI provider(s): ${aiSummary?.activeProviders.join(', ') || 'Gemini env'}`
+          : 'Running local-autonomous-analyst-v1; add any OpenAI, Claude, Gemini, Groq, or OpenRouter key in /platform or Infra & API Keys',
       },
       googleSheets: {
         provider: 'Google Sheets API v4',

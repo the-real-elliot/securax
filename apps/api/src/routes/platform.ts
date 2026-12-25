@@ -1,10 +1,11 @@
 import type { FastifyInstance } from 'fastify';
+import { CreateAiProviderKeySchema, UpdateAiProviderKeySchema } from '@aegis/shared';
 import type { AegisServices } from '../app.js';
 import { securityEventBus } from '../lib/events-bus.js';
 import { isAllowedFrontendOrigin } from '../lib/origin.js';
 
 export function registerPlatformRoutes(app: FastifyInstance, services: AegisServices): void {
-  const { db, auth, audit, queue, reporting } = services;
+  const { db, auth, audit, queue, reporting, aiProviders } = services;
 
   app.get('/api/v1/platform/overview', async (req) => {
     auth.requirePlatformOwner(req);
@@ -163,6 +164,101 @@ export function registerPlatformRoutes(app: FastifyInstance, services: AegisServ
   app.get('/api/v1/platform/audit-logs', async (req) => {
     auth.requirePlatformOwner(req);
     return { logs: audit.listPlatform(200) };
+  });
+
+  // --- PLATFORM-WIDE AI PROVIDER API KEYS (BYOK: OpenAI, Claude, Gemini, Groq, Custom) ---
+  app.get('/api/v1/platform/ai-providers', async (req) => {
+    auth.requirePlatformOwner(req);
+    return {
+      keys: aiProviders.listKeys({ scope: 'platform' }),
+      catalog: aiProviders.getCatalog(),
+      summary: aiProviders.getActiveSummary(null),
+    };
+  });
+
+  app.post('/api/v1/platform/ai-providers', async (req, reply) => {
+    const ctx = auth.requirePlatformOwner(req);
+    const body = CreateAiProviderKeySchema.parse(req.body);
+    const created = await aiProviders.addKey({
+      scope: 'platform',
+      orgId: null,
+      ...body,
+    });
+    audit.record({
+      orgId: null,
+      actorUserId: ctx.userId,
+      actorEmail: ctx.email,
+      actorRole: ctx.role,
+      scope: 'platform',
+      action: 'platform.ai_provider_key_added',
+      targetType: 'ai_provider_key',
+      targetId: created.id,
+      metadata: { provider: created.provider, label: created.label, model: created.model },
+      sourceIp: req.ip,
+    });
+    return reply.code(201).send({ key: created });
+  });
+
+  app.patch('/api/v1/platform/ai-providers/:id', async (req) => {
+    const ctx = auth.requirePlatformOwner(req);
+    const { id } = req.params as { id: string };
+    const body = UpdateAiProviderKeySchema.parse(req.body);
+    const updated = await aiProviders.updateKey({
+      id,
+      scope: 'platform',
+      orgId: null,
+      patch: body,
+    });
+    audit.record({
+      orgId: null,
+      actorUserId: ctx.userId,
+      actorEmail: ctx.email,
+      actorRole: ctx.role,
+      scope: 'platform',
+      action: 'platform.ai_provider_key_updated',
+      targetType: 'ai_provider_key',
+      targetId: id,
+      metadata: { enabled: updated.enabled, model: updated.model },
+      sourceIp: req.ip,
+    });
+    return { key: updated };
+  });
+
+  app.post('/api/v1/platform/ai-providers/:id/test', async (req) => {
+    const ctx = auth.requirePlatformOwner(req);
+    const { id } = req.params as { id: string };
+    const result = await aiProviders.testKey({ id, scope: 'platform', orgId: null });
+    audit.record({
+      orgId: null,
+      actorUserId: ctx.userId,
+      actorEmail: ctx.email,
+      actorRole: ctx.role,
+      scope: 'platform',
+      action: 'platform.ai_provider_key_tested',
+      targetType: 'ai_provider_key',
+      targetId: id,
+      metadata: { ok: result.ok, provider: result.provider, status: result.status },
+      sourceIp: req.ip,
+    });
+    return result;
+  });
+
+  app.delete('/api/v1/platform/ai-providers/:id', async (req) => {
+    const ctx = auth.requirePlatformOwner(req);
+    const { id } = req.params as { id: string };
+    aiProviders.deleteKey({ id, scope: 'platform', orgId: null });
+    audit.record({
+      orgId: null,
+      actorUserId: ctx.userId,
+      actorEmail: ctx.email,
+      actorRole: ctx.role,
+      scope: 'platform',
+      action: 'platform.ai_provider_key_deleted',
+      targetType: 'ai_provider_key',
+      targetId: id,
+      sourceIp: req.ip,
+    });
+    return { ok: true };
   });
 
   app.get('/api/v1/platform/stream', async (req, reply) => {
