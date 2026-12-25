@@ -18,7 +18,6 @@ export function ReportingPanel({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Channel form
   const [chName, setChName] = useState('');
   const [chType, setChType] = useState('google_sheets');
   const [chTarget, setChTarget] = useState('');
@@ -116,42 +115,56 @@ export function ReportingPanel({
   return (
     <div className="space-y-6">
       {error && (
-        <div className="rounded-lg border border-[#e5484d]/50 bg-[#e5484d]/10 px-4 py-2.5 text-xs text-[#ff878a]">
+        <div className="rounded border border-[#dc2626]/50 bg-[#dc2626]/10 px-4 py-2.5 text-xs text-[#fca5a5]">
           {error}
         </div>
       )}
-      {/* External Provider Connection Transparency */}
-      <div className="rounded-xl border border-[#1d232d] bg-[#0b0d12] p-5">
-        <div className="mb-3 font-mono-tech text-xs uppercase tracking-wider text-[#eceff4]">
-          External Provider Adapter Readiness
+
+      {/* Provider Adapter Readiness Table */}
+      <div className="overflow-hidden rounded-lg border border-[#1d2028] bg-[#0b0c10]">
+        <div className="border-b border-[#1d2028] px-5 py-3.5 font-mono-tech text-xs font-semibold uppercase tracking-wider text-[#f4f5f7]">
+          External Adapter &amp; Delivery Readiness
         </div>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
-          {Object.entries(data.providers).map(([k, p]) => (
-            <div key={k} className="rounded-lg border border-[#1a2029] bg-[#0e1218] p-3 text-xs">
-              <div className="font-medium text-[#eceff4]">{p.provider}</div>
-              <div className="mt-1.5">
-                <IntegrationBadge status={p.status} />
-              </div>
-              {p.note && <p className="mt-1.5 text-[10px] text-[#667085]">{p.note}</p>}
-            </div>
-          ))}
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[600px] text-left text-xs">
+            <thead className="border-b border-[#1d2028] bg-[#111319] font-mono-tech text-[10px] uppercase text-[#6b7280]">
+              <tr>
+                <th className="px-4 py-2.5">Adapter</th>
+                <th className="px-4 py-2.5">Provider</th>
+                <th className="px-4 py-2.5">Connection State</th>
+                <th className="px-4 py-2.5">Notes</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#161820]">
+              {Object.entries(data.providers).map(([k, p]) => (
+                <tr key={k}>
+                  <td className="px-4 py-2.5 font-mono-tech text-[11px] text-[#a1a7b3]">{k}</td>
+                  <td className="px-4 py-2.5 font-medium text-[#f4f5f7]">{p.provider}</td>
+                  <td className="px-4 py-2.5">
+                    <IntegrationBadge status={p.status} />
+                  </td>
+                  <td className="px-4 py-2.5 text-[11px] text-[#6b7280]">{p.note ?? '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       </div>
 
       {/* Report Generator + Notification Channels */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        <div className="rounded-xl border border-[#1d232d] bg-[#0b0d12] p-5 lg:col-span-6">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+        <div className="rounded-lg border border-[#1d2028] bg-[#0b0c10] p-5 lg:col-span-6">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 font-mono-tech text-xs uppercase tracking-wider text-[#eceff4]">
-              <FileText className="h-4 w-4 text-[#30a46c]" />
-              Automated Security Reports ({data.reports.length})
+            <div className="flex items-center gap-2 font-mono-tech text-xs font-semibold uppercase tracking-wider text-[#f4f5f7]">
+              <FileText className="h-4 w-4 text-[#22c55e]" />
+              Security Reports ({data.reports.length})
             </div>
             <div className="flex items-center gap-2">
               <button
                 onClick={() =>
                   downloadWithAuth('/api/v1/reports/workbook.xlsx', 'securax-security-report.xlsx')
                 }
-                className="flex items-center gap-1 rounded border border-[#30a46c]/45 bg-[#30a46c]/12 px-2.5 py-1 text-[11px] font-medium text-[#46c989] hover:bg-[#30a46c]/20"
+                className="inline-flex items-center gap-1 rounded border border-[#22c55e]/45 bg-[#22c55e]/10 px-2.5 py-1 text-[11px] font-medium text-[#4ade80] hover:bg-[#22c55e]/20"
               >
                 <Download className="h-3 w-3" />
                 Excel (.XLSX)
@@ -160,7 +173,7 @@ export function ReportingPanel({
                 onClick={() =>
                   downloadWithAuth('/api/v1/reports/incidents.csv', 'securax-incidents.csv')
                 }
-                className="flex items-center gap-1 rounded border border-[#232a36] bg-[#10141b] px-2.5 py-1 text-[11px] text-[#d0d7e2] hover:border-[#374254]"
+                className="inline-flex items-center gap-1 rounded border border-[#2c313d] bg-[#111319] px-2.5 py-1 text-[11px] text-[#d1d5db] hover:border-[#4b5563]"
               >
                 <Download className="h-3 w-3" />
                 CSV
@@ -168,11 +181,14 @@ export function ReportingPanel({
             </div>
           </div>
 
-          <form onSubmit={generateReport} className="mb-4 flex flex-wrap items-center gap-2 border-b border-[#181d25] pb-4">
+          <form
+            onSubmit={generateReport}
+            className="mb-4 flex flex-wrap items-center gap-2 border-b border-[#1d2028] pb-4"
+          >
             <select
               value={reportType}
               onChange={(e) => setReportType(e.target.value)}
-              className="rounded border border-[#232a36] bg-[#07090d] px-2.5 py-1.5 text-xs text-[#eceff4]"
+              className="rounded border border-[#2c313d] bg-[#050507] px-2.5 py-1.5 text-xs text-[#f4f5f7]"
             >
               {[
                 'daily',
@@ -187,36 +203,34 @@ export function ReportingPanel({
                 <option key={rt}>{rt}</option>
               ))}
             </select>
-            <label className="flex items-center gap-1.5 text-xs text-[#98a2b3]">
+            <label className="flex items-center gap-1.5 text-xs text-[#a1a7b3]">
               <input
                 type="checkbox"
                 checked={deliverToChannels}
                 onChange={(e) => setDeliverToChannels(e.target.checked)}
+                className="accent-[#dc2626]"
               />
               Dispatch to channels
             </label>
             <button
               disabled={busy}
               type="submit"
-              className="ml-auto rounded border border-[#e5484d]/50 bg-[#e5484d]/15 px-3 py-1.5 text-xs font-medium text-[#eceff4]"
+              className="ml-auto rounded border border-[#dc2626] bg-[#dc2626] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#b91c1c]"
             >
               Generate Report
             </button>
           </form>
 
-          <div className="max-h-72 space-y-2.5 overflow-y-auto pr-1">
+          <div className="max-h-72 divide-y divide-[#161820] overflow-y-auto">
             {data.reports.length === 0 ? (
-              <div className="rounded border border-[#1a2029] bg-[#0e1218] p-4 text-xs text-[#667085]">
-                No reports generated yet. Select a schedule/domain report above to generate a live snapshot.
+              <div className="py-5 text-center text-xs text-[#6b7280]">
+                No reports generated yet.
               </div>
             ) : (
               data.reports.map((rep) => (
-                <div
-                  key={String(rep.id)}
-                  className="rounded-lg border border-[#1a2029] bg-[#0e1218] p-3 text-xs"
-                >
+                <div key={String(rep.id)} className="py-3 text-xs">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-medium text-[#eceff4]">{String(rep.title)}</span>
+                    <span className="font-medium text-[#f4f5f7]">{String(rep.title)}</span>
                     <div className="flex gap-1.5">
                       <button
                         onClick={() =>
@@ -225,7 +239,7 @@ export function ReportingPanel({
                             `${rep.id}.md`
                           )
                         }
-                        className="rounded border border-[#232a36] bg-[#141820] px-2 py-0.5 font-mono-tech text-[10px] text-[#d0d7e2]"
+                        className="rounded border border-[#2c313d] bg-[#111319] px-2 py-0.5 font-mono-tech text-[10px] text-[#d1d5db]"
                       >
                         .MD
                       </button>
@@ -236,13 +250,13 @@ export function ReportingPanel({
                             `${rep.id}.json`
                           )
                         }
-                        className="rounded border border-[#232a36] bg-[#141820] px-2 py-0.5 font-mono-tech text-[10px] text-[#d0d7e2]"
+                        className="rounded border border-[#2c313d] bg-[#111319] px-2 py-0.5 font-mono-tech text-[10px] text-[#d1d5db]"
                       >
                         .JSON
                       </button>
                     </div>
                   </div>
-                  <p className="mt-1 text-[11px] text-[#98a2b3]">{String(rep.summary)}</p>
+                  <p className="mt-1 text-[11px] text-[#a1a7b3]">{String(rep.summary)}</p>
                 </div>
               ))
             )}
@@ -250,25 +264,25 @@ export function ReportingPanel({
         </div>
 
         {/* Notification Channels */}
-        <div className="rounded-xl border border-[#1d232d] bg-[#0b0d12] p-5 lg:col-span-6">
-          <div className="mb-3 flex items-center gap-2 font-mono-tech text-xs uppercase tracking-wider text-[#eceff4]">
-            <Bell className="h-4 w-4 text-[#e5a93c]" />
-            Notification & Escalation Channels ({data.channels.length})
+        <div className="rounded-lg border border-[#1d2028] bg-[#0b0c10] p-5 lg:col-span-6">
+          <div className="mb-3 flex items-center gap-2 font-mono-tech text-xs font-semibold uppercase tracking-wider text-[#f4f5f7]">
+            <Bell className="h-4 w-4 text-[#d97706]" />
+            Escalation Channels ({data.channels.length})
           </div>
 
-          <form onSubmit={addChannel} className="mb-4 space-y-2 border-b border-[#181d25] pb-4">
-            <div className="grid grid-cols-3 gap-2">
+          <form onSubmit={addChannel} className="mb-4 space-y-2 border-b border-[#1d2028] pb-4">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
               <input
                 required
                 value={chName}
                 onChange={(e) => setChName(e.target.value)}
                 placeholder="Channel name"
-                className="rounded border border-[#232a36] bg-[#07090d] px-2.5 py-1.5 text-xs text-[#eceff4]"
+                className="rounded border border-[#2c313d] bg-[#050507] px-2.5 py-1.5 text-xs text-[#f4f5f7]"
               />
               <select
                 value={chType}
                 onChange={(e) => setChType(e.target.value)}
-                className="rounded border border-[#232a36] bg-[#07090d] px-2 py-1.5 text-xs text-[#eceff4]"
+                className="rounded border border-[#2c313d] bg-[#050507] px-2 py-1.5 text-xs text-[#f4f5f7]"
               >
                 <option value="google_sheets">Google Sheets</option>
                 <option value="email">Email</option>
@@ -281,7 +295,7 @@ export function ReportingPanel({
               <select
                 value={chMinSev}
                 onChange={(e) => setChMinSev(e.target.value)}
-                className="rounded border border-[#232a36] bg-[#07090d] px-2 py-1.5 text-xs text-[#eceff4]"
+                className="rounded border border-[#2c313d] bg-[#050507] px-2 py-1.5 text-xs text-[#f4f5f7]"
               >
                 <option value="critical">Min: Critical</option>
                 <option value="high">Min: High</option>
@@ -303,12 +317,12 @@ export function ReportingPanel({
                         ? '+15551234567'
                         : 'https://hooks.example.com/...'
                 }
-                className="flex-1 rounded border border-[#232a36] bg-[#07090d] px-2.5 py-1.5 font-mono-tech text-xs text-[#eceff4]"
+                className="flex-1 rounded border border-[#2c313d] bg-[#050507] px-2.5 py-1.5 font-mono-tech text-xs text-[#f4f5f7]"
               />
               <button
                 disabled={busy}
                 type="submit"
-                className="flex items-center gap-1 rounded border border-[#2b3341] bg-[#151a23] px-3 py-1.5 text-xs text-[#eceff4]"
+                className="inline-flex items-center gap-1 rounded border border-[#dc2626] bg-[#dc2626] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#b91c1c]"
               >
                 <Plus className="h-3.5 w-3.5" />
                 Add
@@ -316,65 +330,88 @@ export function ReportingPanel({
             </div>
           </form>
 
-          <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
-            {data.channels.map((ch) => (
-              <div
-                key={String(ch.id)}
-                className="flex items-center justify-between gap-2 rounded-lg border border-[#1a2029] bg-[#0e1218] p-3 text-xs"
-              >
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-medium text-[#eceff4]">{String(ch.name)}</span>
-                    <IntegrationBadge status={String(ch.integrationStatus)} />
-                  </div>
-                  <div className="mt-1 font-mono-tech text-[10px] text-[#667085]">
-                    {String(ch.channelType)} · Min {String(ch.minSeverity)}
-                    {ch.lastError ? ` · ${String(ch.lastError)}` : ''}
-                  </div>
-                </div>
-                <button
-                  disabled={busy}
-                  onClick={() => testChannel(String(ch.id))}
-                  className="flex items-center gap-1 rounded border border-[#2b3341] bg-[#141820] px-2.5 py-1 text-[11px] text-[#d0d7e2] hover:border-[#3d495d]"
-                >
-                  <Send className="h-3 w-3" />
-                  Test
-                </button>
+          <div className="max-h-72 divide-y divide-[#161820] overflow-y-auto">
+            {data.channels.length === 0 ? (
+              <div className="py-5 text-center text-xs text-[#6b7280]">
+                No escalation channels configured yet.
               </div>
-            ))}
+            ) : (
+              data.channels.map((ch) => (
+                <div
+                  key={String(ch.id)}
+                  className="flex items-center justify-between gap-2 py-2.5 text-xs"
+                >
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="font-medium text-[#f4f5f7]">{String(ch.name)}</span>
+                      <IntegrationBadge status={String(ch.integrationStatus)} />
+                    </div>
+                    <div className="mt-0.5 font-mono-tech text-[10px] text-[#6b7280]">
+                      {String(ch.channelType)} · Min {String(ch.minSeverity)}
+                      {ch.lastError ? ` · ${String(ch.lastError)}` : ''}
+                    </div>
+                  </div>
+                  <button
+                    disabled={busy}
+                    onClick={() => testChannel(String(ch.id))}
+                    className="inline-flex items-center gap-1 rounded border border-[#2c313d] bg-[#111319] px-2.5 py-1 text-[11px] text-[#d1d5db] hover:border-[#4b5563]"
+                  >
+                    <Send className="h-3 w-3" />
+                    Test
+                  </button>
+                </div>
+              ))
+            )}
           </div>
         </div>
       </div>
 
-      {/* Delivery Log */}
-      <div className="rounded-xl border border-[#1d232d] bg-[#0b0d12] p-5">
-        <div className="mb-3 font-mono-tech text-xs uppercase tracking-wider text-[#eceff4]">
-          Delivery & Integration Dispatch Log ({data.deliveries.length})
+      {/* Delivery Log Table */}
+      <div className="overflow-hidden rounded-lg border border-[#1d2028] bg-[#0b0c10]">
+        <div className="border-b border-[#1d2028] px-5 py-3.5 font-mono-tech text-xs font-semibold uppercase tracking-wider text-[#f4f5f7]">
+          Delivery Dispatch Log ({data.deliveries.length})
         </div>
-        <div className="max-h-56 space-y-1.5 overflow-y-auto pr-1 text-xs">
-          {data.deliveries.length === 0 ? (
-            <div className="text-[#667085]">No deliveries attempted yet.</div>
-          ) : (
-            data.deliveries.map((d) => (
-              <div
-                key={String(d.id)}
-                className="flex flex-wrap items-center justify-between gap-2 rounded border border-[#161b23] bg-[#080a0e] px-3 py-2"
-              >
-                <div className="flex items-center gap-2">
-                  <IntegrationBadge status={String(d.status)} />
-                  <span className="font-mono-tech text-[11px] text-[#eceff4]">
-                    {String(d.channel_type)} ({String(d.event_ref)})
-                  </span>
-                  {Boolean(d.error_message) && (
-                    <span className="text-[11px] text-[#e5a93c]">— {String(d.error_message)}</span>
-                  )}
-                </div>
-                <span className="font-mono-tech text-[10px] text-[#667085]">
-                  {new Date(String(d.created_at)).toLocaleString()}
-                </span>
-              </div>
-            ))
-          )}
+        <div className="max-h-60 overflow-x-auto overflow-y-auto">
+          <table className="w-full text-left text-xs">
+            <thead className="border-b border-[#1d2028] bg-[#111319] font-mono-tech text-[10px] uppercase text-[#6b7280]">
+              <tr>
+                <th className="px-4 py-2">Status</th>
+                <th className="px-4 py-2">Channel</th>
+                <th className="px-4 py-2">Event Ref</th>
+                <th className="px-4 py-2">Details</th>
+                <th className="px-4 py-2 text-right">Time</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#161820]">
+              {data.deliveries.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="px-4 py-5 text-center text-[#6b7280]">
+                    No deliveries attempted yet.
+                  </td>
+                </tr>
+              ) : (
+                data.deliveries.map((d) => (
+                  <tr key={String(d.id)}>
+                    <td className="px-4 py-2">
+                      <IntegrationBadge status={String(d.status)} />
+                    </td>
+                    <td className="px-4 py-2 font-mono-tech text-[11px] text-[#f4f5f7]">
+                      {String(d.channel_type)}
+                    </td>
+                    <td className="px-4 py-2 font-mono-tech text-[11px] text-[#a1a7b3]">
+                      {String(d.event_ref)}
+                    </td>
+                    <td className="max-w-sm truncate px-4 py-2 text-[11px] text-[#fbbf24]">
+                      {d.error_message ? String(d.error_message) : 'Dispatched'}
+                    </td>
+                    <td className="px-4 py-2 text-right font-mono-tech text-[10px] text-[#6b7280] tabular-nums">
+                      {new Date(String(d.created_at)).toLocaleString()}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
         </div>
       </div>
     </div>

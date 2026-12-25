@@ -38,10 +38,10 @@ export const AI_PROVIDER_CATALOG: AiProviderCatalogEntry[] = [
   {
     id: 'gemini',
     name: 'Google Gemini',
-    defaultModel: 'gemini-2.5-flash',
+    defaultModel: 'gemini-3.5-flash-lite',
     defaultBaseUrl: 'https://generativelanguage.googleapis.com/v1beta',
     requiresKey: true,
-    keyPrefixHint: 'AIza...',
+    keyPrefixHint: 'AIza... / AQ....',
     apiFormat: 'gemini_generate_content',
   },
   {
@@ -124,7 +124,7 @@ export function detectProviderFromKey(apiKey: string): ResolvedAiProvider | null
   const trimmed = apiKey.trim();
   if (!trimmed) return null;
   if (trimmed.startsWith('sk-ant-')) return 'anthropic';
-  if (trimmed.startsWith('AIza')) return 'gemini';
+  if (trimmed.startsWith('AIza') || trimmed.startsWith('AQ.')) return 'gemini';
   if (trimmed.startsWith('gsk_')) return 'groq';
   if (trimmed.startsWith('sk-or-')) return 'openrouter';
   if (trimmed.startsWith('xai-')) return 'xai';
@@ -175,6 +175,30 @@ export class AiProviderService {
     private readonly db: AegisDatabase,
     private readonly config: AegisConfig
   ) {}
+
+  async getCatalogWithSeed(): Promise<void> {
+    if (this.config.nodeEnv === 'test') return;
+    const envGemini = this.config.aiEnvKeys.gemini;
+    if (!envGemini) return;
+
+    const hint = maskApiKey(envGemini);
+    const existing = await this.db.get<{ id: string }>(
+      `SELECT id FROM ai_provider_keys WHERE scope = 'platform' AND provider = 'gemini' AND key_hint = $1`,
+      [hint]
+    );
+    if (existing) return;
+
+    await this.addKey({
+      scope: 'platform',
+      orgId: null,
+      provider: 'gemini',
+      label: 'Platform Environment Gemini Key',
+      apiKey: envGemini,
+      model: 'gemini-3.5-flash-lite',
+      priority: 10,
+      enabled: true,
+    }).catch(() => undefined);
+  }
 
   getCatalog(): AiProviderCatalogEntry[] {
     return AI_PROVIDER_CATALOG;

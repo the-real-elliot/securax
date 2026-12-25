@@ -417,6 +417,68 @@ export class AuthService {
     };
   }
 
+  async rotateApiKey(params: {
+    orgId: string;
+    keyId: string;
+    actorUserId?: string | null;
+    actorEmail?: string | null;
+    actorRole?: string | null;
+    sourceIp?: string;
+  }) {
+    const existing = await this.db.get<{
+      id: string;
+      org_id: string;
+      project_id: string | null;
+      name: string;
+      scopes_json: string;
+      status: string;
+      expires_at: string | null;
+    }>(`SELECT * FROM api_keys WHERE id = $1 AND org_id = $2`, [params.keyId, params.orgId]);
+
+    if (!existing || existing.status !== 'active') {
+      throw Object.assign(new Error('Active API key not found'), { statusCode: 404 });
+    }
+
+    const scopes = JSON.parse(existing.scopes_json) as ApiKeyScope[];
+    const created = await this.createApiKey({
+      orgId: params.orgId,
+      projectId: existing.project_id,
+      name: existing.name,
+      scopes,
+      actorUserId: params.actorUserId,
+      actorEmail: params.actorEmail,
+      actorRole: params.actorRole,
+      sourceIp: params.sourceIp,
+    });
+
+    await this.db.run(
+      `UPDATE api_keys SET status = 'revoked' WHERE id = $1 AND org_id = $2`,
+      [existing.id, params.orgId]
+    );
+
+    await this.audit.record({
+      orgId: params.orgId,
+      actorUserId: params.actorUserId ?? null,
+      actorEmail: params.actorEmail ?? null,
+      actorRole: params.actorRole ?? null,
+      scope: 'org',
+      action: 'api_key.rotated',
+      targetType: 'api_key',
+      targetId: created.id,
+      metadata: {
+        replacedKeyId: existing.id,
+        newKeyPrefix: created.keyPrefix,
+        scopes,
+      },
+      sourceIp: params.sourceIp,
+    });
+
+    return {
+      rotatedFromId: existing.id,
+      key: created,
+    };
+  }
+
   async authenticateRequest(
     req: FastifyRequest,
     options: { requiredScope?: ApiKeyScope; allowPlatformOwner?: boolean; requireOrg?: boolean } = {}

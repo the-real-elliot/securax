@@ -11,6 +11,7 @@ import type {
 import type { AegisDatabase } from '../db/database.js';
 import { generateId } from '../lib/crypto.js';
 import { securityEventBus } from '../lib/events-bus.js';
+import { DistributedRateLimiter } from '../lib/rate-limiter.js';
 import type { AuditService } from './audit.js';
 import type { RiskScoringService } from './scoring.js';
 
@@ -30,18 +31,21 @@ const DECISION_PRIORITY: Record<PolicyDecision, number> = {
   BLOCK: 4,
 };
 
-interface RateBucket {
-  timestamps: number[];
-}
-
 export class PolicyAndProtectionService {
-  private readonly rateBuckets = new Map<string, RateBucket>();
+  private readonly rateLimiter: DistributedRateLimiter;
 
   constructor(
     private readonly db: AegisDatabase,
     private readonly audit: AuditService,
-    private readonly scoring: RiskScoringService
-  ) {}
+    private readonly scoring: RiskScoringService,
+    rateLimiter?: DistributedRateLimiter
+  ) {
+    this.rateLimiter = rateLimiter ?? new DistributedRateLimiter(null);
+  }
+
+  get rateLimitBackend(): 'redis' | 'memory' {
+    return this.rateLimiter.mode;
+  }
 
   async getEffectiveSettings(
     orgId: string,
@@ -206,45 +210,16 @@ export class PolicyAndProtectionService {
     };
   }
 
-  evaluateRateLimit(params: {
+  async evaluateRateLimit(params: {
     orgId: string;
     projectId: string;
     key: string;
     limitPerMinute: number;
     windowMs?: number;
-  }): { exceeded: boolean; remaining: number; resetMs: number } {
-    const now = Date.now();
+  }): Promise<{ exceeded: boolean; remaining: number; resetMs: number; backend: 'redis' | 'memory' }> {
     const windowMs = params.windowMs ?? 60_000;
     const bucketKey = `${params.orgId}:${params.projectId}:${params.key}`;
-
-    // Memory DoS safeguard: prune expired buckets if map grows large under distributed flood
-    if (this.rateBuckets.size > 5000) {
-      for (const [k, b] of this.rateBuckets.entries()) {
-        if (b.timestamps.every((t) => now - t >= windowMs)) {
-          this.rateBuckets.delete(k);
-        }
-      }
-    }
-
-    const bucket = this.rateBuckets.get(bucketKey) ?? { timestamps: [] };
-    bucket.timestamps = bucket.timestamps.filter((t) => now - t < windowMs);
-    bucket.timestamps.push(now);
-    this.rateBuckets.set(bucketKey, bucket);
-
-    if (bucket.timestamps.length > params.limitPerMinute) {
-      const oldest = bucket.timestamps[0] ?? now;
-      return {
-        exceeded: true,
-        remaining: 0,
-        resetMs: Math.max(1000, windowMs - (now - oldest)),
-      };
-    }
-
-    return {
-      exceeded: false,
-      remaining: Math.max(0, params.limitPerMinute - bucket.timestamps.length),
-      resetMs: windowMs,
-    };
+    return this.rateLimiter.consume(bucketKey, params.limitPerMinute, windowMs);
   }
 
   async evaluateGatewayDecision(params: {
@@ -306,7 +281,7 @@ export class PolicyAndProtectionService {
     const ratePolicy = policies.find((p) => p.conditionType === 'rate_limit');
     const baseLimit = Number(ratePolicy?.conditionConfig?.requestsPerMinute ?? 120);
     const effectiveLimit = params.findings.length > 0 ? Math.min(baseLimit, 15) : baseLimit;
-    const rateResult = this.evaluateRateLimit({
+    const rateResult = await this.evaluateRateLimit({
       orgId: params.orgId,
       projectId: params.projectId,
       key: params.actorId ?? params.sourceIp,

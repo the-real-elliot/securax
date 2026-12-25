@@ -140,13 +140,29 @@ describe('Universal Multi-Provider AI API Key Engine (OpenAI / Claude / Gemini /
       headers: { authorization: `Bearer ${orgToken}` },
       payload: {
         provider: 'auto',
-        label: 'Gemini Key',
+        label: 'Gemini Key AIza',
         apiKey: 'AIzaSyFakeExampleKey8888',
         enabled: false,
       },
     });
     expect(addGemini.statusCode).toBe(201);
     expect(addGemini.json().key.provider).toBe('gemini');
+    expect(addGemini.json().key.model).toBe('gemini-3.5-flash-lite');
+
+    const addGeminiAq = await app.inject({
+      method: 'POST',
+      url: '/api/v1/ai-providers',
+      headers: { authorization: `Bearer ${orgToken}` },
+      payload: {
+        provider: 'auto',
+        label: 'Gemini Key AQ',
+        apiKey: 'AQ.SyntheticTestGeminiKeyExample000123456',
+        enabled: false,
+      },
+    });
+    expect(addGeminiAq.statusCode).toBe(201);
+    expect(addGeminiAq.json().key.provider).toBe('gemini');
+    expect(addGeminiAq.json().key.model).toBe('gemini-3.5-flash-lite');
 
     // Add live custom OpenAI-compatible key pointing to mock local LLM endpoint
     const addCustom = await app.inject({

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { CheckCircle2, Eye, EyeOff, KeyRound, Play, Plus, Power, Sparkles, Trash2 } from 'lucide-react';
+import { CheckCircle2, Eye, EyeOff, KeyRound, Play, Plus, Power, Trash2 } from 'lucide-react';
 import type { AiLlmProvider, AiProviderKeyRecord } from '@aegis/shared';
 import { IntegrationBadge } from '@/components/StatusBadge';
 import { apiFetch } from '@/lib/api';
@@ -29,7 +29,7 @@ function guessProviderFromPrefix(key: string): string | null {
   const k = key.trim();
   if (!k) return null;
   if (k.startsWith('sk-ant-')) return 'Anthropic (Claude)';
-  if (k.startsWith('AIza')) return 'Google Gemini';
+  if (k.startsWith('AIza') || k.startsWith('AQ.')) return 'Google Gemini';
   if (k.startsWith('gsk_')) return 'Groq Cloud';
   if (k.startsWith('sk-or-')) return 'OpenRouter';
   if (k.startsWith('xai-')) return 'xAI (Grok)';
@@ -196,243 +196,259 @@ export function AiProviderKeysPanel({
   }
 
   return (
-    <div className="rounded-xl border border-[#1d232d] bg-[#0b0d12] p-5">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#181d25] pb-3">
+    <div className="rounded-lg border border-[#1d2028] bg-[#0b0c10]">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#1d2028] px-5 py-4">
         <div>
-          <div className="flex items-center gap-2 font-mono-tech text-xs uppercase tracking-wider text-[#eceff4]">
-            <Sparkles className="h-4 w-4 text-[#e5484d]" />
+          <div className="text-xs font-semibold text-[#f4f5f7]">
             {isPlatform
-              ? 'Universal AI Security Engine Keys (Platform-Wide LLM Providers)'
-              : 'Organization AI Analyst Keys (BYOK Override — OpenAI / Claude / Gemini / Custom)'}
+              ? 'Universal AI Security Engine Keys (Platform-Wide)'
+              : 'Organization AI Provider Keys (BYOK)'}
           </div>
-          <p className="mt-1 text-xs text-[#98a2b3]">
-            Plug in any AI API key (OpenAI GPT, Anthropic Claude, Google Gemini, Groq, OpenRouter,
-            DeepSeek, xAI Grok, Mistral, Cohere, Ollama, or any OpenAI-compatible endpoint). Stored
-            encrypted with AES-256-GCM; falls back cleanly to local deterministic analyst if
-            unconfigured or offline.
+          <p className="mt-1 text-xs text-[#a1a7b3]">
+            Configure OpenAI, Anthropic Claude, Google Gemini, Groq, OpenRouter, DeepSeek, xAI,
+            Mistral, Cohere, Ollama, or custom OpenAI-compatible endpoints. Keys are encrypted with
+            AES-256-GCM; analysis falls back to deterministic local processing if unconfigured.
           </p>
         </div>
 
-        <div className="rounded border border-[#232a36] bg-[#0f1319] px-3 py-1.5 font-mono-tech text-[11px] text-[#98a2b3]">
-          PRIMARY:{' '}
-          <strong className={summary && summary.connectedCount > 0 ? 'text-[#30a46c]' : 'text-[#eceff4]'}>
+        <div className="rounded border border-[#1d2028] bg-[#050507] px-3 py-1.5 font-mono-tech text-[11px] text-[#a1a7b3]">
+          Active Engine:{' '}
+          <strong className={summary && summary.connectedCount > 0 ? 'text-[#4ade80]' : 'text-[#f4f5f7]'}>
             {summary?.primaryLabel ?? 'local-autonomous-analyst-v1'}
           </strong>
         </div>
       </div>
 
-      {notice && (
-        <div className="mt-3 flex items-center gap-2 rounded-lg border border-[#30a46c]/50 bg-[#30a46c]/10 px-3 py-2 text-xs text-[#46c989]">
-          <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-          <span>{notice}</span>
-        </div>
-      )}
-
-      {error && (
-        <div className="mt-3 rounded-lg border border-[#e5484d]/50 bg-[#e5484d]/10 px-3 py-2 text-xs text-[#ff878a]">
-          {error}
-        </div>
-      )}
-
-      {/* Add Key Form */}
-      <form onSubmit={handleAdd} className="mt-4 space-y-3 rounded-lg border border-[#1a2029] bg-[#080a0e] p-4">
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
-          <div>
-            <label className="mb-1 block font-mono-tech text-[10px] uppercase text-[#667085]">
-              AI Provider Type
-            </label>
-            <select
-              value={provider}
-              onChange={(e) => handleProviderChange(e.target.value as AiLlmProvider)}
-              className="w-full rounded border border-[#232a36] bg-[#060709] px-2.5 py-2 text-xs text-[#eceff4]"
-            >
-              <option value="auto">Auto-Detect from Key Prefix</option>
-              {catalog.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
+      <div className="space-y-4 p-5">
+        {notice && (
+          <div className="flex items-center gap-2 rounded border border-[#22c55e]/40 bg-[#22c55e]/10 px-3 py-2 text-xs text-[#4ade80]">
+            <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+            <span>{notice}</span>
           </div>
+        )}
 
-          <div>
-            <label className="mb-1 block font-mono-tech text-[10px] uppercase text-[#667085]">
-              Key Label
-            </label>
-            <input
-              required
-              value={label}
-              onChange={(e) => setLabel(e.target.value)}
-              placeholder="e.g. Primary OpenAI / Claude Key"
-              className="w-full rounded border border-[#232a36] bg-[#060709] px-3 py-2 text-xs text-[#eceff4]"
-            />
+        {error && (
+          <div className="rounded border border-[#dc2626]/50 bg-[#dc2626]/10 px-3 py-2 text-xs text-[#fca5a5]">
+            {error}
           </div>
+        )}
 
-          <div className="md:col-span-2">
-            <div className="mb-1 flex items-center justify-between">
-              <label className="font-mono-tech text-[10px] uppercase text-[#667085]">
-                API Key {selectedCatalog && !selectedCatalog.requiresKey ? '(Optional for Local)' : ''}
+        {/* Add Key Form */}
+        <form onSubmit={handleAdd} className="space-y-3 rounded border border-[#1d2028] bg-[#07080b] p-4">
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
+            <div>
+              <label className="mb-1 block font-mono-tech text-[10px] uppercase text-[#6b7280]">
+                Provider
               </label>
-              {detectedHint && (
-                <span className="font-mono-tech text-[10px] text-[#30a46c]">
-                  Detected: {detectedHint}
-                </span>
-              )}
-            </div>
-            <div className="relative flex items-center">
-              <input
-                required={!selectedCatalog || selectedCatalog.requiresKey}
-                type={showKey ? 'text' : 'password'}
-                value={apiKey}
-                onChange={(e) => setApiKey(e.target.value)}
-                placeholder={
-                  selectedCatalog?.keyPrefixHint ??
-                  'Paste sk-..., sk-ant-..., AIza..., gsk_..., sk-or-..., xai-...'
-                }
-                className="w-full rounded border border-[#232a36] bg-[#060709] py-2 pl-3 pr-9 font-mono-tech text-xs text-[#eceff4]"
-              />
-              <button
-                type="button"
-                onClick={() => setShowKey((s) => !s)}
-                aria-label="Toggle API key visibility"
-                className="absolute right-2.5 text-[#667085] hover:text-[#eceff4]"
+              <select
+                value={provider}
+                onChange={(e) => handleProviderChange(e.target.value as AiLlmProvider)}
+                className="w-full rounded border border-[#2c313d] bg-[#050507] px-2.5 py-2 text-xs text-[#f4f5f7]"
               >
-                {showKey ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                <option value="auto">Auto-Detect from Key Prefix</option>
+                {catalog.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="mb-1 block font-mono-tech text-[10px] uppercase text-[#6b7280]">
+                Label
+              </label>
+              <input
+                required
+                value={label}
+                onChange={(e) => setLabel(e.target.value)}
+                placeholder="Primary Production Key"
+                className="w-full rounded border border-[#2c313d] bg-[#050507] px-3 py-2 text-xs text-[#f4f5f7]"
+              />
+            </div>
+
+            <div className="md:col-span-2">
+              <div className="mb-1 flex items-center justify-between">
+                <label className="font-mono-tech text-[10px] uppercase text-[#6b7280]">
+                  API Key {selectedCatalog && !selectedCatalog.requiresKey ? '(Optional for Local)' : ''}
+                </label>
+                {detectedHint && (
+                  <span className="font-mono-tech text-[10px] text-[#4ade80]">
+                    Detected: {detectedHint}
+                  </span>
+                )}
+              </div>
+              <div className="relative flex items-center">
+                <input
+                  required={!selectedCatalog || selectedCatalog.requiresKey}
+                  type={showKey ? 'text' : 'password'}
+                  value={apiKey}
+                  onChange={(e) => setApiKey(e.target.value)}
+                  placeholder={
+                    selectedCatalog?.keyPrefixHint ??
+                    'sk-..., sk-ant-..., AIza..., gsk_..., sk-or-..., xai-...'
+                  }
+                  className="w-full rounded border border-[#2c313d] bg-[#050507] py-2 pl-3 pr-9 font-mono-tech text-xs text-[#f4f5f7]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowKey((s) => !s)}
+                  aria-label="Toggle API key visibility"
+                  className="absolute right-2.5 text-[#6b7280] hover:text-[#f4f5f7]"
+                >
+                  {showKey ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
+            <div className="md:col-span-4">
+              <label className="mb-1 block font-mono-tech text-[10px] uppercase text-[#6b7280]">
+                Model ID
+              </label>
+              <input
+                value={model}
+                onChange={(e) => setModel(e.target.value)}
+                placeholder={selectedCatalog?.defaultModel || 'Default model'}
+                className="w-full rounded border border-[#2c313d] bg-[#050507] px-3 py-2 font-mono-tech text-xs text-[#f4f5f7]"
+              />
+            </div>
+
+            <div className="md:col-span-5">
+              <label className="mb-1 block font-mono-tech text-[10px] uppercase text-[#6b7280]">
+                Endpoint Base URL
+              </label>
+              <input
+                value={baseUrl}
+                onChange={(e) => setBaseUrl(e.target.value)}
+                placeholder={selectedCatalog?.defaultBaseUrl || 'https://api.openai.com/v1'}
+                className="w-full rounded border border-[#2c313d] bg-[#050507] px-3 py-2 font-mono-tech text-xs text-[#f4f5f7]"
+              />
+            </div>
+
+            <div className="md:col-span-1">
+              <label className="mb-1 block font-mono-tech text-[10px] uppercase text-[#6b7280]">
+                Priority
+              </label>
+              <input
+                type="number"
+                min={1}
+                max={1000}
+                value={priority}
+                onChange={(e) => setPriority(e.target.value)}
+                className="w-full rounded border border-[#2c313d] bg-[#050507] px-2.5 py-2 font-mono-tech text-xs text-[#f4f5f7]"
+              />
+            </div>
+
+            <div className="flex items-end md:col-span-2">
+              <button
+                disabled={busy}
+                type="submit"
+                className="flex w-full items-center justify-center gap-1.5 rounded border border-[#dc2626] bg-[#dc2626] px-3 py-2 text-xs font-medium text-white hover:bg-[#b91c1c] disabled:opacity-50"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Save Key
               </button>
             </div>
           </div>
-        </div>
+        </form>
 
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
-          <div className="md:col-span-4">
-            <label className="mb-1 block font-mono-tech text-[10px] uppercase text-[#667085]">
-              Model ID
-            </label>
-            <input
-              value={model}
-              onChange={(e) => setModel(e.target.value)}
-              placeholder={selectedCatalog?.defaultModel || 'Auto default (e.g. gpt-4o-mini)'}
-              className="w-full rounded border border-[#232a36] bg-[#060709] px-3 py-2 font-mono-tech text-xs text-[#eceff4]"
-            />
-          </div>
-
-          <div className="md:col-span-5">
-            <label className="mb-1 block font-mono-tech text-[10px] uppercase text-[#667085]">
-              Endpoint Base URL (Custom / Proxy / Azure / Ollama)
-            </label>
-            <input
-              value={baseUrl}
-              onChange={(e) => setBaseUrl(e.target.value)}
-              placeholder={selectedCatalog?.defaultBaseUrl || 'https://api.openai.com/v1'}
-              className="w-full rounded border border-[#232a36] bg-[#060709] px-3 py-2 font-mono-tech text-xs text-[#eceff4]"
-            />
-          </div>
-
-          <div className="md:col-span-1">
-            <label className="mb-1 block font-mono-tech text-[10px] uppercase text-[#667085]">
-              Priority
-            </label>
-            <input
-              type="number"
-              min={1}
-              max={1000}
-              value={priority}
-              onChange={(e) => setPriority(e.target.value)}
-              className="w-full rounded border border-[#232a36] bg-[#060709] px-2.5 py-2 font-mono-tech text-xs text-[#eceff4]"
-            />
-          </div>
-
-          <div className="flex items-end md:col-span-2">
-            <button
-              disabled={busy}
-              type="submit"
-              className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#e5484d]/50 bg-[#e5484d]/15 px-3 py-2 text-xs font-medium text-[#eceff4] hover:bg-[#e5484d]/25 disabled:opacity-50"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              Save AI Key
-            </button>
-          </div>
-        </div>
-      </form>
-
-      {/* Configured Keys List */}
-      <div className="mt-4 space-y-2">
+        {/* Configured Keys Table */}
         {keys.length === 0 ? (
-          <div className="rounded-lg border border-[#1a2029] bg-[#0e1218] p-4 text-xs text-[#667085]">
-            No external AI API keys stored yet. Add any OpenAI, Claude, Gemini, Groq, OpenRouter,
-            DeepSeek, xAI, Ollama, or custom OpenAI-compatible key above to enable LLM-enriched
-            incident root-cause analysis.
+          <div className="rounded border border-[#1d2028] bg-[#07080b] p-4 text-xs text-[#6b7280]">
+            No external AI API keys stored. System uses local deterministic analysis until a
+            provider key is configured and verified.
           </div>
         ) : (
-          keys.map((k) => {
-            const statusBadge =
-              k.status === 'connected'
-                ? 'connected'
-                : k.status === 'error'
-                  ? 'degraded'
-                  : k.enabled
-                    ? 'pending_credentials'
-                    : 'disabled';
-            return (
-              <div
-                key={k.id}
-                className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#1a2029] bg-[#0e1218] p-3 text-xs"
-              >
-                <div className="min-w-0 space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <KeyRound className="h-3.5 w-3.5 shrink-0 text-[#e5a93c]" />
-                    <span className="font-medium text-[#eceff4]">{k.label}</span>
-                    <span className="rounded border border-[#232a36] bg-[#141820] px-2 py-0.5 font-mono-tech text-[10px] uppercase text-[#d0d7e2]">
-                      {k.provider}
-                    </span>
-                    <IntegrationBadge status={statusBadge} />
-                    <span className="font-mono-tech text-[10px] text-[#667085]">
-                      P{k.priority}
-                    </span>
-                  </div>
-                  <div className="break-all font-mono-tech text-[11px] text-[#98a2b3]">
-                    {k.keyHint} · Model: <span className="text-[#eceff4]">{k.model}</span> · Endpoint:{' '}
-                    {k.baseUrl}
-                  </div>
-                  {k.lastError && (
-                    <div className="break-all font-mono-tech text-[10px] text-[#ff878a]">
-                      Last error: {k.lastError}
-                    </div>
-                  )}
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={testingId === k.id || busy}
-                    onClick={() => handleTest(k.id)}
-                    className="flex items-center gap-1 rounded border border-[#2b3341] bg-[#141820] px-2.5 py-1 text-[11px] text-[#d0d7e2] hover:border-[#3d495d] disabled:opacity-50"
-                  >
-                    <Play className="h-3 w-3 text-[#30a46c]" />
-                    {testingId === k.id ? 'Testing...' : 'Test Key'}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => handleToggle(k)}
-                    className="flex items-center gap-1 rounded border border-[#2b3341] bg-[#141820] px-2.5 py-1 text-[11px] text-[#98a2b3] hover:text-[#eceff4] disabled:opacity-50"
-                  >
-                    <Power className="h-3 w-3" />
-                    {k.enabled ? 'Disable' : 'Enable'}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => handleDelete(k.id)}
-                    className="flex items-center gap-1 rounded border border-[#e5484d]/40 bg-[#e5484d]/10 px-2.5 py-1 text-[11px] text-[#ff878a] hover:bg-[#e5484d]/20 disabled:opacity-50"
-                  >
-                    <Trash2 className="h-3 w-3" />
-                    Delete
-                  </button>
-                </div>
-              </div>
-            );
-          })
+          <div className="overflow-x-auto rounded border border-[#1d2028]">
+            <table className="w-full min-w-[680px] text-left text-xs">
+              <thead className="border-b border-[#1d2028] bg-[#111319] font-mono-tech text-[10px] uppercase tracking-wider text-[#6b7280]">
+                <tr>
+                  <th className="px-3.5 py-2.5">Label &amp; Key</th>
+                  <th className="px-3.5 py-2.5">Provider</th>
+                  <th className="px-3.5 py-2.5">Model &amp; Endpoint</th>
+                  <th className="px-3.5 py-2.5">Status</th>
+                  <th className="px-3.5 py-2.5 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#161820]">
+                {keys.map((k) => {
+                  const statusBadge =
+                    k.status === 'connected'
+                      ? 'connected'
+                      : k.status === 'error'
+                        ? 'degraded'
+                        : k.enabled
+                          ? 'pending_credentials'
+                          : 'disabled';
+                  return (
+                    <tr key={k.id} className="hover:bg-[#111319]/60">
+                      <td className="px-3.5 py-2.5">
+                        <div className="flex items-center gap-1.5 font-medium text-[#f4f5f7]">
+                          <KeyRound className="h-3.5 w-3.5 shrink-0 text-[#d97706]" />
+                          <span>{k.label}</span>
+                        </div>
+                        <div className="mt-0.5 font-mono-tech text-[10px] text-[#6b7280]">
+                          {k.keyHint} · Priority {k.priority}
+                        </div>
+                      </td>
+                      <td className="px-3.5 py-2.5 font-mono-tech text-[11px] uppercase text-[#d1d5db]">
+                        {k.provider}
+                      </td>
+                      <td className="max-w-xs px-3.5 py-2.5">
+                        <div className="truncate font-mono-tech text-[11px] text-[#f4f5f7]">
+                          {k.model}
+                        </div>
+                        <div className="truncate font-mono-tech text-[10px] text-[#6b7280]">
+                          {k.baseUrl}
+                        </div>
+                        {k.lastError && (
+                          <div className="mt-0.5 truncate font-mono-tech text-[10px] text-[#f87171]">
+                            {k.lastError}
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-3.5 py-2.5">
+                        <IntegrationBadge status={statusBadge} />
+                      </td>
+                      <td className="px-3.5 py-2.5">
+                        <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            disabled={testingId === k.id || busy}
+                            onClick={() => handleTest(k.id)}
+                            className="inline-flex items-center gap-1 rounded border border-[#2c313d] bg-[#111319] px-2 py-1 text-[11px] text-[#d1d5db] hover:border-[#4b5563] disabled:opacity-50"
+                          >
+                            <Play className="h-3 w-3 text-[#4ade80]" />
+                            {testingId === k.id ? 'Testing...' : 'Test'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => handleToggle(k)}
+                            className="inline-flex items-center gap-1 rounded border border-[#2c313d] bg-[#111319] px-2 py-1 text-[11px] text-[#a1a7b3] hover:text-[#f4f5f7] disabled:opacity-50"
+                          >
+                            <Power className="h-3 w-3" />
+                            {k.enabled ? 'Disable' : 'Enable'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => handleDelete(k.id)}
+                            className="inline-flex items-center gap-1 rounded border border-[#dc2626]/40 bg-[#dc2626]/10 px-2 py-1 text-[11px] text-[#f87171] hover:bg-[#dc2626]/20 disabled:opacity-50"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                            Delete
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
     </div>

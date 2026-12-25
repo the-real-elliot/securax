@@ -6,6 +6,7 @@ import type { DetectionFinding, NormalizedSecurityEvent } from '@aegis/shared';
 import { loadConfig, type AegisConfig } from './config.js';
 import { openDatabase, type AegisDatabase } from './db/database.js';
 import { isAllowedFrontendOrigin } from './lib/origin.js';
+import { DistributedRateLimiter } from './lib/rate-limiter.js';
 import { registerCustomerRoutes } from './routes/customer.js';
 import { registerGatewayAndTelemetryRoutes } from './routes/gateway-telemetry.js';
 import { registerPlatformRoutes } from './routes/platform.js';
@@ -54,10 +55,12 @@ export async function buildApp(
   const auth = new AuthService(db, config, audit);
   await auth.seedPlatformOwnerIfMissing();
 
+  const rateLimiter = new DistributedRateLimiter(config.redisUrl);
   const detection = new DetectionEngine(db);
   const scoring = new RiskScoringService(db);
-  const policy = new PolicyAndProtectionService(db, audit, scoring);
+  const policy = new PolicyAndProtectionService(db, audit, scoring, rateLimiter);
   const aiProviders = new AiProviderService(db, config);
+  await aiProviders.getCatalogWithSeed();
   const analyst = new CentralAiSecurityAnalyst(db, config, policy, scoring, aiProviders);
   const queue = new BackgroundJobQueue(db);
 
@@ -166,6 +169,12 @@ export async function buildApp(
       timescaledbEnabled: db.timescaledbEnabled,
       timescaleVersion: db.timescaleVersion,
       hypertables: db.hypertables,
+    },
+    enterpriseControls: {
+      distributedRateLimiter: policy.rateLimitBackend,
+      ssrfDnsPinning: true,
+      auditHashChain: true,
+      maxResponseInspectBytes: 2 * 1024 * 1024,
     },
     timestamp: new Date().toISOString(),
   }));

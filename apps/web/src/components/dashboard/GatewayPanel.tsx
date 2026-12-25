@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { Activity, Play, ShieldAlert, Zap } from 'lucide-react';
+import { Play, ShieldAlert, Zap } from 'lucide-react';
 import { DecisionBadge } from '@/components/StatusBadge';
 import { apiFetch, getApiBase } from '@/lib/api';
 import type { DashboardBundle } from './types';
@@ -96,58 +96,58 @@ export function GatewayPanel({
 
   return (
     <div className="space-y-6">
-      {/* Reverse Proxy Endpoint Summary */}
-      <div className="rounded-xl border border-[#1d232d] bg-[#0b0d12] p-5">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <div className="font-mono-tech text-[11px] uppercase tracking-[0.14em] text-[#667085]">
-              INLINE REVERSE PROXY ENDPOINT
-            </div>
-            <div className="mt-1.5 flex items-center gap-2 break-all font-mono-tech text-xs text-[#eceff4]">
-              <span>{apiBase}/gateway/{selectedProject?.slug ?? '<project-slug>'}/*</span>
-            </div>
-            <p className="mt-1 text-xs text-[#98a2b3]">
-              Upstream Backend:{' '}
-              <span className="font-mono-tech text-[#d0d7e2]">
-                {selectedProject?.upstream_url || 'Not configured (inspection API mode active)'}
-              </span>
-            </p>
+      {/* Reverse Proxy Summary */}
+      <div className="grid grid-cols-1 gap-3 rounded-lg border border-[#1d2028] bg-[#0b0c10] p-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="min-w-0">
+          <div className="font-mono-tech text-[10px] uppercase text-[#6b7280]">
+            Reverse Proxy Endpoint
           </div>
-          <div className="flex items-center gap-3 font-mono-tech text-xs">
-            <span className="rounded border border-[#232a36] bg-[#0f1319] px-3 py-1.5 text-[#98a2b3]">
-              FAIL POLICY:{' '}
-              <strong className="text-[#eceff4]">
-                {data.organization?.fail_mode?.toUpperCase()}
-              </strong>
-            </span>
-            <span className="rounded border border-[#232a36] bg-[#0f1319] px-3 py-1.5 text-[#98a2b3]">
-              RESP INSPECTION:{' '}
-              <strong className="text-[#30a46c]">
-                {selectedProject?.inspectResponses ? 'ENABLED (SECRET REDACTION)' : 'DISABLED'}
-              </strong>
-            </span>
+          <div className="mt-1 truncate font-mono-tech text-xs text-[#f4f5f7]">
+            {apiBase}/gateway/{selectedProject?.slug ?? '<slug>'}/*
+          </div>
+        </div>
+        <div className="min-w-0">
+          <div className="font-mono-tech text-[10px] uppercase text-[#6b7280]">
+            Upstream Target
+          </div>
+          <div className="mt-1 truncate font-mono-tech text-xs text-[#a1a7b3]">
+            {selectedProject?.upstream_url || 'Inspection API only'}
+          </div>
+        </div>
+        <div>
+          <div className="font-mono-tech text-[10px] uppercase text-[#6b7280]">Fail Policy</div>
+          <div className="mt-1 font-mono-tech text-xs text-[#f4f5f7]">
+            {data.organization?.fail_mode?.toUpperCase()}
+          </div>
+        </div>
+        <div>
+          <div className="font-mono-tech text-[10px] uppercase text-[#6b7280]">
+            Response Redaction
+          </div>
+          <div className="mt-1 font-mono-tech text-xs text-[#4ade80]">
+            {selectedProject?.inspectResponses ? 'Enabled (Secret Redaction)' : 'Disabled'}
           </div>
         </div>
       </div>
 
-      {/* Interactive Gateway Inspector */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+      {/* Interactive Inspector */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         <form
           onSubmit={runInspection}
-          className="space-y-4 rounded-xl border border-[#1d232d] bg-[#0b0d12] p-5 lg:col-span-6"
+          className="space-y-3.5 rounded-lg border border-[#1d2028] bg-[#0b0c10] p-5 lg:col-span-6"
         >
-          <div className="flex items-center justify-between border-b border-[#181d25] pb-3">
-            <div className="flex items-center gap-2 font-mono-tech text-xs font-semibold uppercase tracking-wider text-[#eceff4]">
-              <Zap className="h-4 w-4 text-[#e5484d]" />
-              Live Inline Gateway Inspector
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1d2028] pb-3">
+            <div className="flex items-center gap-2 font-mono-tech text-xs font-semibold uppercase tracking-wider text-[#f4f5f7]">
+              <Zap className="h-4 w-4 text-[#dc2626]" />
+              Live Request Inspector
             </div>
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap gap-1">
               {(['clean', 'sqli', 'prompt_inj', 'bola', 'ssrf'] as const).map((p) => (
                 <button
                   key={p}
                   type="button"
                   onClick={() => applyPreset(p)}
-                  className="rounded border border-[#232a36] bg-[#10141b] px-2 py-0.5 font-mono-tech text-[10px] text-[#98a2b3] hover:border-[#3b4659] hover:text-[#eceff4]"
+                  className="rounded border border-[#2c313d] bg-[#111319] px-2 py-0.5 font-mono-tech text-[10px] text-[#a1a7b3] hover:text-white"
                 >
                   {p}
                 </button>
@@ -157,13 +157,13 @@ export function GatewayPanel({
 
           <div className="grid grid-cols-3 gap-3">
             <div>
-              <label className="mb-1 block font-mono-tech text-[10px] uppercase text-[#667085]">
+              <label className="mb-1 block font-mono-tech text-[10px] uppercase text-[#6b7280]">
                 Method
               </label>
               <select
                 value={method}
                 onChange={(e) => setMethod(e.target.value)}
-                className="w-full rounded border border-[#232a36] bg-[#07090d] px-2.5 py-2 font-mono-tech text-xs text-[#eceff4]"
+                className="w-full rounded border border-[#2c313d] bg-[#050507] px-2.5 py-2 font-mono-tech text-xs text-[#f4f5f7]"
               >
                 {['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].map((m) => (
                   <option key={m}>{m}</option>
@@ -171,13 +171,13 @@ export function GatewayPanel({
               </select>
             </div>
             <div className="col-span-2">
-              <label className="mb-1 block font-mono-tech text-[10px] uppercase text-[#667085]">
+              <label className="mb-1 block font-mono-tech text-[10px] uppercase text-[#6b7280]">
                 Project
               </label>
               <select
                 value={projectId || data.projects[0]?.id || ''}
                 onChange={(e) => setProjectId(e.target.value)}
-                className="w-full rounded border border-[#232a36] bg-[#07090d] px-2.5 py-2 text-xs text-[#eceff4]"
+                className="w-full rounded border border-[#2c313d] bg-[#050507] px-2.5 py-2 text-xs text-[#f4f5f7]"
               >
                 {data.projects.map((p) => (
                   <option key={p.id} value={p.id}>
@@ -189,41 +189,41 @@ export function GatewayPanel({
           </div>
 
           <div>
-            <label className="mb-1 block font-mono-tech text-[10px] uppercase text-[#667085]">
-              Request Path & Query
+            <label className="mb-1 block font-mono-tech text-[10px] uppercase text-[#6b7280]">
+              Path &amp; Query
             </label>
             <input
               value={path}
               onChange={(e) => setPath(e.target.value)}
-              className="w-full rounded border border-[#232a36] bg-[#07090d] px-3 py-2 font-mono-tech text-xs text-[#eceff4]"
+              className="w-full rounded border border-[#2c313d] bg-[#050507] px-3 py-2 font-mono-tech text-xs text-[#f4f5f7]"
             />
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="mb-1 block font-mono-tech text-[10px] uppercase text-[#667085]">
-                Client Source IP
+              <label className="mb-1 block font-mono-tech text-[10px] uppercase text-[#6b7280]">
+                Source IP
               </label>
               <input
                 value={sourceIp}
                 onChange={(e) => setSourceIp(e.target.value)}
-                className="w-full rounded border border-[#232a36] bg-[#07090d] px-3 py-2 font-mono-tech text-xs text-[#eceff4]"
+                className="w-full rounded border border-[#2c313d] bg-[#050507] px-3 py-2 font-mono-tech text-xs text-[#f4f5f7]"
               />
             </div>
             <div>
-              <label className="mb-1 block font-mono-tech text-[10px] uppercase text-[#667085]">
-                Actor / User ID
+              <label className="mb-1 block font-mono-tech text-[10px] uppercase text-[#6b7280]">
+                Actor ID
               </label>
               <input
                 value={actorId}
                 onChange={(e) => setActorId(e.target.value)}
-                className="w-full rounded border border-[#232a36] bg-[#07090d] px-3 py-2 font-mono-tech text-xs text-[#eceff4]"
+                className="w-full rounded border border-[#2c313d] bg-[#050507] px-3 py-2 font-mono-tech text-xs text-[#f4f5f7]"
               />
             </div>
           </div>
 
           <div>
-            <label className="mb-1 block font-mono-tech text-[10px] uppercase text-[#667085]">
+            <label className="mb-1 block font-mono-tech text-[10px] uppercase text-[#6b7280]">
               JSON Body (Optional)
             </label>
             <textarea
@@ -231,12 +231,12 @@ export function GatewayPanel({
               value={bodyJson}
               onChange={(e) => setBodyJson(e.target.value)}
               placeholder='{"prompt": "...", "toolName": "..."}'
-              className="w-full rounded border border-[#232a36] bg-[#07090d] px-3 py-2 font-mono-tech text-xs text-[#eceff4]"
+              className="w-full rounded border border-[#2c313d] bg-[#050507] px-3 py-2 font-mono-tech text-xs text-[#f4f5f7]"
             />
           </div>
 
           {error && (
-            <div className="rounded border border-[#e5484d]/50 bg-[#e5484d]/10 p-2.5 text-xs text-[#ff878a]">
+            <div className="rounded border border-[#dc2626]/50 bg-[#dc2626]/10 p-2.5 text-xs text-[#fca5a5]">
               {error}
             </div>
           )}
@@ -244,57 +244,57 @@ export function GatewayPanel({
           <button
             disabled={busy}
             type="submit"
-            className="flex w-full items-center justify-center gap-2 rounded-lg border border-[#e5484d]/50 bg-[#e5484d]/15 px-4 py-2 text-xs font-medium text-[#eceff4] hover:bg-[#e5484d]/25 disabled:opacity-50"
+            className="flex w-full items-center justify-center gap-2 rounded border border-[#dc2626] bg-[#dc2626] px-4 py-2 text-xs font-medium text-white hover:bg-[#b91c1c] disabled:opacity-50"
           >
             <Play className="h-3.5 w-3.5" />
-            {busy ? 'Inspecting via POST /api/v1/gateway/inspect...' : 'Execute Live Gateway Inspection'}
+            {busy ? 'Inspecting...' : 'Execute Gateway Inspection'}
           </button>
         </form>
 
-        {/* Inspection Response */}
-        <div className="rounded-xl border border-[#1d232d] bg-[#0b0d12] p-5 lg:col-span-6">
-          <div className="border-b border-[#181d25] pb-3 font-mono-tech text-xs uppercase tracking-wider text-[#98a2b3]">
-            GATEWAY POLICY DECISION OUTPUT
+        {/* Inspection Output */}
+        <div className="rounded-lg border border-[#1d2028] bg-[#0b0c10] p-5 lg:col-span-6">
+          <div className="border-b border-[#1d2028] pb-3 font-mono-tech text-xs font-semibold uppercase tracking-wider text-[#f4f5f7]">
+            Policy Decision Output
           </div>
           {!result ? (
-            <div className="mt-8 flex flex-col items-center justify-center text-center text-xs text-[#667085]">
-              <ShieldAlert className="mb-2 h-6 w-6 text-[#333c4b]" />
-              Submit a request on the left to observe live inline detection, policy decision,
-              risk score, and signed X-Aegis-Context output.
+            <div className="mt-12 flex flex-col items-center justify-center text-center text-xs text-[#6b7280]">
+              <ShieldAlert className="mb-2 h-6 w-6 text-[#374151]" />
+              Submit a request payload to inspect the deterministic policy decision, risk score,
+              and signed X-Aegis-Context header.
             </div>
           ) : (
             <div className="mt-4 space-y-3 text-xs">
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#1d232d] bg-[#0f1319] p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-[#1d2028] bg-[#07080b] p-3">
                 <div className="flex items-center gap-2">
-                  <span className="text-[#98a2b3]">Decision:</span>
+                  <span className="text-[#a1a7b3]">Decision:</span>
                   <DecisionBadge decision={String(result.decision)} />
-                  <span className="font-mono-tech text-[11px] text-[#667085]">
-                    (Simulated: {String(result.simulatedDecision)} in {String(result.operatingMode)})
+                  <span className="font-mono-tech text-[11px] text-[#6b7280]">
+                    (Simulated: {String(result.simulatedDecision)} · {String(result.operatingMode)})
                   </span>
                 </div>
-                <span className="font-mono-tech text-[#eceff4]">
-                  Risk: {String(result.riskScore)}/100 · {String(result.latencyMs)}ms
+                <span className="font-mono-tech text-[#f4f5f7] tabular-nums">
+                  Risk {String(result.riskScore)}/100 · {String(result.latencyMs)}ms
                 </span>
               </div>
 
-              <div className="rounded-lg border border-[#1a2029] bg-[#080a0e] p-3">
-                <div className="font-mono-tech text-[10px] uppercase text-[#667085]">
-                  Policy Reasons ({(result.reasons as string[]).length})
+              <div className="rounded border border-[#1d2028] bg-[#07080b] p-3">
+                <div className="font-mono-tech text-[10px] uppercase text-[#6b7280]">
+                  Matched Policy Reasons ({(result.reasons as string[]).length})
                 </div>
-                <ul className="mt-1.5 list-disc space-y-1 pl-4 text-[#d0d7e2]">
+                <ul className="mt-1.5 list-disc space-y-1 pl-4 text-[#d1d5db]">
                   {(result.reasons as string[]).length === 0 ? (
-                    <li className="text-[#30a46c]">No security threats matched; request permitted.</li>
+                    <li className="text-[#4ade80]">No threats matched; request permitted.</li>
                   ) : (
                     (result.reasons as string[]).map((r, idx) => <li key={idx}>{r}</li>)
                   )}
                 </ul>
               </div>
 
-              <div className="rounded-lg border border-[#1a2029] bg-[#080a0e] p-3">
-                <div className="font-mono-tech text-[10px] uppercase text-[#667085]">
+              <div className="rounded border border-[#1d2028] bg-[#07080b] p-3">
+                <div className="font-mono-tech text-[10px] uppercase text-[#6b7280]">
                   Signed Downstream Header (X-Aegis-Context)
                 </div>
-                <div className="mt-1 break-all font-mono-tech text-[10px] text-[#98a2b3]">
+                <div className="mt-1 break-all font-mono-tech text-[10px] text-[#a1a7b3]">
                   {String(result.signedContextHeader)}
                 </div>
               </div>
@@ -303,67 +303,64 @@ export function GatewayPanel({
         </div>
       </div>
 
-      {/* Gateway Request Audit Table */}
-      <div className="rounded-xl border border-[#1d232d] bg-[#0b0d12] p-5">
-        <div className="mb-3 flex items-center justify-between">
-          <div className="flex items-center gap-2 font-mono-tech text-xs uppercase tracking-wider text-[#eceff4]">
-            <Activity className="h-4 w-4 text-[#30a46c]" />
-            Intercepted Gateway Traffic Stream ({data.gatewayRequests.length})
-          </div>
+      {/* Intercepted Traffic Table */}
+      <div className="overflow-hidden rounded-lg border border-[#1d2028] bg-[#0b0c10]">
+        <div className="border-b border-[#1d2028] px-5 py-3.5 font-mono-tech text-xs font-semibold uppercase tracking-wider text-[#f4f5f7]">
+          Intercepted API &amp; Gateway Traffic ({data.gatewayRequests.length})
         </div>
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="border-b border-[#181d25] font-mono-tech text-[10px] uppercase text-[#667085]">
+          <table className="w-full min-w-[760px] text-left text-xs">
+            <thead className="border-b border-[#1d2028] bg-[#111319] font-mono-tech text-[10px] uppercase tracking-wider text-[#6b7280]">
               <tr>
-                <th className="py-2 pr-3">Time</th>
-                <th className="py-2 pr-3">Decision</th>
-                <th className="py-2 pr-3">Method & Path</th>
-                <th className="py-2 pr-3">Source IP</th>
-                <th className="py-2 pr-3">Risk</th>
-                <th className="py-2 pr-3">Latency</th>
-                <th className="py-2">Reasons / Redaction</th>
+                <th className="px-4 py-2.5">Time</th>
+                <th className="px-4 py-2.5">Decision</th>
+                <th className="px-4 py-2.5">Method &amp; Path</th>
+                <th className="px-4 py-2.5">Source IP</th>
+                <th className="px-4 py-2.5 text-right">Risk</th>
+                <th className="px-4 py-2.5 text-right">Latency</th>
+                <th className="px-4 py-2.5">Reasons / Redaction</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#141820]">
+            <tbody className="divide-y divide-[#161820]">
               {data.gatewayRequests.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-6 text-center text-[#667085]">
-                    No requests intercepted yet.
+                  <td colSpan={7} className="px-4 py-6 text-center text-[#6b7280]">
+                    No gateway requests recorded yet.
                   </td>
                 </tr>
               ) : (
-                data.gatewayRequests.slice(0, 40).map((r) => (
-                  <tr key={String(r.id)} className="hover:bg-[#10141b]">
-                    <td className="py-2 pr-3 font-mono-tech text-[11px] text-[#667085]">
+                data.gatewayRequests.slice(0, 50).map((r) => (
+                  <tr key={String(r.id)} className="hover:bg-[#111319]/60">
+                    <td className="px-4 py-2.5 font-mono-tech text-[11px] text-[#6b7280] tabular-nums">
                       {new Date(String(r.created_at)).toLocaleTimeString()}
                     </td>
-                    <td className="py-2 pr-3">
+                    <td className="px-4 py-2.5">
                       <DecisionBadge decision={String(r.decision)} />
                     </td>
-                    <td className="max-w-xs truncate py-2 pr-3 font-mono-tech text-[11px] text-[#eceff4]">
+                    <td className="max-w-xs truncate px-4 py-2.5 font-mono-tech text-[11px] text-[#f4f5f7]">
                       {String(r.method)} {String(r.path)}
                     </td>
-                    <td className="py-2 pr-3 font-mono-tech text-[11px] text-[#98a2b3]">
+                    <td className="px-4 py-2.5 font-mono-tech text-[11px] text-[#a1a7b3] tabular-nums">
                       {String(r.source_ip)}
                     </td>
-                    <td className="py-2 pr-3 font-mono-tech text-[11px]">
+                    <td className="px-4 py-2.5 text-right font-mono-tech text-[11px] tabular-nums">
                       <span
                         className={
                           Number(r.risk_score) >= 50
-                            ? 'text-[#e5484d]'
+                            ? 'text-[#f87171]'
                             : Number(r.risk_score) > 0
-                              ? 'text-[#e5a93c]'
-                              : 'text-[#30a46c]'
+                              ? 'text-[#fbbf24]'
+                              : 'text-[#4ade80]'
                         }
                       >
                         {String(r.risk_score)}
                       </span>
                     </td>
-                    <td className="py-2 pr-3 font-mono-tech text-[11px] text-[#98a2b3]">
+                    <td className="px-4 py-2.5 text-right font-mono-tech text-[11px] text-[#a1a7b3] tabular-nums">
                       {String(r.latency_ms)}ms
                     </td>
-                    <td className="max-w-md truncate py-2 text-[11px] text-[#98a2b3]">
-                      {r.responseRedacted ? '[RESPONSE SECRET REDACTED] ' : ''}
+                    <td className="max-w-md truncate px-4 py-2.5 text-[11px] text-[#a1a7b3]">
+                      {r.responseRedacted ? '[SECRET REDACTED] ' : ''}
                       {((r.reasons as string[]) ?? []).join('; ') || 'Clean pass'}
                     </td>
                   </tr>

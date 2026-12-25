@@ -634,9 +634,13 @@ async function migrateSchema(db: AegisDatabase): Promise<void> {
       target_id TEXT,
       metadata_json TEXT NOT NULL DEFAULT '{}',
       source_ip TEXT,
+      prev_hash TEXT,
+      entry_hash TEXT,
       created_at TIMESTAMPTZ NOT NULL,
       PRIMARY KEY (id, created_at)
     );
+    ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS prev_hash TEXT;
+    ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS entry_hash TEXT;
     CREATE INDEX IF NOT EXISTS idx_audit_org ON audit_logs(org_id, created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_audit_scope ON audit_logs(scope, created_at DESC);
 

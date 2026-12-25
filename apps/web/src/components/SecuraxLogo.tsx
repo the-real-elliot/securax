@@ -2,39 +2,72 @@
 
 import React from 'react';
 
-export function SecuraxCompactBrand({ subtitle }: { subtitle?: string }) {
+export function SecuraxLogo({
+  size = 'nav',
+  className = '',
+}: {
+  size?: 'nav' | 'footer' | 'hero';
+  className?: string;
+}) {
+  const heightClass =
+    size === 'hero'
+      ? 'h-24 w-auto sm:h-32'
+      : size === 'footer'
+        ? 'h-12 w-auto sm:h-14'
+        : 'h-9 w-auto sm:h-10';
+
   return (
-    <div className="flex items-center gap-3">
-      <img
-        src="/brand/securax-icon.png"
-        alt="SECURAX"
-        className="h-9 w-9 rounded-md border border-[#242b36] bg-[#060709] object-contain p-0.5"
-      />
-      <div>
-        <div className="flex items-center gap-1.5">
-          <span className="font-mono-tech text-sm font-bold tracking-[0.16em] text-[#eceff4]">
-            SECURA<span className="text-[#e5484d]">X</span>
-          </span>
-          <span className="font-mono-tech text-[9px] text-[#667085]">™</span>
-        </div>
-        <div className="font-mono-tech text-[10px] tracking-wider text-[#667085]">
-          {subtitle ?? 'AUTONOMOUS AI SECURITY ANALYST'}
-        </div>
-      </div>
-    </div>
+    <img
+      src="/brand/securax-full.png"
+      alt="SECURAX — Autonomous AI Security Analyst"
+      width={910}
+      height={380}
+      className={`block shrink-0 select-none object-contain ${heightClass} ${className}`}
+    />
   );
 }
 
-export function SecuraxHeroBanner({ className = '' }: { className?: string }) {
+export function SecuraxEmblem({
+  size = 'md',
+  className = '',
+}: {
+  size?: 'sm' | 'md' | 'lg';
+  className?: string;
+}) {
+  const dims =
+    size === 'sm' ? 'h-6 w-6' : size === 'lg' ? 'h-10 w-10' : 'h-8 w-8';
+
   return (
-    <div
-      className={`overflow-hidden rounded-xl border border-[#1d232d] bg-[#060709] p-3 ${className}`}
-    >
-      <img
-        src="/brand/securax-full.png"
-        alt="SECURAX — Autonomous AI Security Analyst: Detect, Investigate, Protect, Remediate"
-        className="mx-auto h-auto max-h-44 w-full max-w-2xl object-contain"
-      />
+    <img
+      src="/brand/securax-icon.png"
+      alt="SECURAX"
+      width={308}
+      height={308}
+      className={`block shrink-0 select-none rounded object-contain ${dims} ${className}`}
+    />
+  );
+}
+
+export function SecuraxCompactBrand({
+  subtitle,
+  collapsed = false,
+}: {
+  subtitle?: string;
+  collapsed?: boolean;
+}) {
+  return (
+    <div className="flex min-w-0 items-center gap-3">
+      <SecuraxEmblem size="md" className="border border-[#1d2028] bg-[#040406] p-0.5" />
+      {!collapsed && (
+        <div className="min-w-0">
+          <div className="truncate text-sm font-semibold tracking-tight text-[#f4f5f7]">
+            SECURAX
+          </div>
+          <div className="truncate font-mono-tech text-[10px] tracking-[0.06em] text-[#a1a7b3]">
+            {subtitle ?? 'AUTONOMOUS AI SECURITY ANALYST'}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

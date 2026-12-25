@@ -30,6 +30,16 @@ export function registerCustomerRoutes(app: FastifyInstance, services: AegisServ
 
   // --- AUTHENTICATION & ORG REGISTRATION ---
   app.post('/api/v1/auth/register', async (req, reply) => {
+    const regRate = await policy.evaluateRateLimit({
+      orgId: 'platform',
+      projectId: 'auth_register',
+      key: req.ip,
+      limitPerMinute: 25,
+      windowMs: 60_000,
+    });
+    if (regRate.exceeded) {
+      return reply.code(429).send({ error: 'Registration rate limit exceeded. Try again later.' });
+    }
     const body = RegisterOrgSchema.parse(req.body);
     if (body.upstreamUrl) {
       const ssrf = await validateOutboundUrl(body.upstreamUrl, {
@@ -465,6 +475,21 @@ export function registerCustomerRoutes(app: FastifyInstance, services: AegisServ
       sourceIp: req.ip,
     });
     return reply.send({ ok: true });
+  });
+
+  app.post('/api/v1/keys/:id/rotate', async (req, reply) => {
+    const ctx = await auth.authenticateRequest(req);
+    auth.requireRole(ctx, ['owner', 'admin']);
+    const { id } = req.params as { id: string };
+    const rotated = await auth.rotateApiKey({
+      orgId: ctx.orgId!,
+      keyId: id,
+      actorUserId: ctx.userId,
+      actorEmail: ctx.email,
+      actorRole: ctx.role,
+      sourceIp: req.ip,
+    });
+    return reply.code(201).send(rotated);
   });
 
   // --- INCIDENTS & AI SECURITY ANALYST ---
@@ -931,6 +956,11 @@ export function registerCustomerRoutes(app: FastifyInstance, services: AegisServ
   app.get('/api/v1/audit-logs', async (req) => {
     const ctx = await auth.authenticateRequest(req);
     return { logs: await audit.listForOrg(ctx.orgId!) };
+  });
+
+  app.get('/api/v1/audit-logs/verify', async (req) => {
+    const ctx = await auth.authenticateRequest(req);
+    return audit.verifyChain(ctx.orgId!);
   });
 
   // --- REAL-TIME SSE STREAM ---

@@ -39,6 +39,7 @@ const SECRET_PATTERNS: Array<{ label: string; regex: RegExp }> = [
   { label: 'Private Key Material', regex: /-----BEGIN (?:RSA|EC|OPENSSH|PGP|PRIVATE) PRIVATE KEY-----/ },
   { label: 'GitHub PAT', regex: /\bgh[pousr]_[A-Za-z0-9_]{20,}\b/ },
   { label: 'Google API Key', regex: /\bAIza[0-9A-Za-z\-_]{30,}\b/ },
+  { label: 'Google AI AQ Key', regex: /\bAQ\.[A-Za-z0-9\-_]{30,}\b/ },
   { label: 'OpenAI/Anthropic Secret Key', regex: /\bsk-[A-Za-z0-9\-_]{20,}\b/ },
   {
     label: 'Database Connection URI With Credentials',

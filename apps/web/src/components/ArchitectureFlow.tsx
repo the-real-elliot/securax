@@ -1,14 +1,7 @@
 'use client';
 
 import React from 'react';
-import {
-  Activity,
-  ArrowDown,
-  Database,
-  Globe,
-  Radar,
-  ShieldCheck,
-} from 'lucide-react';
+import { SecuraxEmblem } from '@/components/SecuraxLogo';
 
 export interface ArchitectureTelemetryStats {
   gatewayTotal: number;
@@ -23,168 +16,196 @@ export interface ArchitectureTelemetryStats {
 }
 
 export function ArchitectureFlow({ stats }: { stats?: ArchitectureTelemetryStats }) {
+  const ingressSources = [
+    'Websites',
+    'REST & GraphQL APIs',
+    'CDN & Edge',
+    'Backends & Auth',
+    'Databases',
+    'Cloud & K8s',
+    'AI Agents',
+  ];
+
   return (
-    <div className="rounded-xl border border-[#1d232d] bg-[#0a0c10] p-5 md:p-6">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-[#181d25] pb-3">
-        <div className="flex items-center gap-2.5">
-          <span className="inline-block h-2 w-2 rounded-full bg-[#30a46c]" />
-          <span className="font-mono-tech text-[11px] uppercase tracking-[0.16em] text-[#98a2b3]">
-            SECURAX UNIFIED TOPOLOGY // 24/7 INLINE + TELEMETRY PIPELINE
+    <div className="rounded-lg border border-[#1d2028] bg-[#0b0c10]">
+      {/* Header strip */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1d2028] bg-[#111319] px-4 py-2.5">
+        <div className="flex items-center gap-2">
+          <span className="h-2 w-2 rounded-sm bg-[#dc2626]" />
+          <span className="font-mono-tech text-[11px] font-medium uppercase tracking-wider text-[#f4f5f7]">
+            Central Security API Topology
           </span>
         </div>
-        {stats && (
-          <div className="flex items-center gap-3 font-mono-tech text-[11px] text-[#98a2b3]">
-            <span className="flex items-center gap-1">
-              <Radar className="h-3 w-3 text-[#30a46c]" />
-              24/7 WATCH:{' '}
-              <strong className={stats.monitor24x7 ? 'text-[#30a46c]' : 'text-[#667085]'}>
-                {stats.monitor24x7 ? 'ACTIVE' : 'PAUSED'}
+        {stats ? (
+          <div className="flex flex-wrap items-center gap-4 font-mono-tech text-[11px] text-[#a1a7b3] tabular-nums">
+            <span>
+              24/7 Watch:{' '}
+              <strong className={stats.monitor24x7 ? 'text-[#4ade80]' : 'text-[#6b7280]'}>
+                {stats.monitor24x7 ? 'Active' : 'Paused'}
               </strong>
             </span>
             <span>
-              MODE:{' '}
-              <strong
-                className={
-                  stats.operatingMode === 'AUTONOMOUS'
-                    ? 'text-[#30a46c]'
-                    : stats.operatingMode === 'ASSIST'
-                      ? 'text-[#e5a93c]'
-                      : 'text-[#98a2b3]'
-                }
-              >
-                {stats.operatingMode}
-              </strong>
+              Mode:{' '}
+              <strong className="text-[#f4f5f7]">{stats.operatingMode}</strong>
             </span>
           </div>
+        ) : (
+          <span className="font-mono-tech text-[11px] text-[#6b7280]">
+            /api/v1/* + /gateway/:projectSlug/*
+          </span>
         )}
       </div>
 
-      <div className="mx-auto max-w-3xl">
-        <div className="flex items-center justify-center gap-2.5 rounded-lg border border-[#232934] bg-[#0f1319] px-4 py-3 text-center">
-          <Globe className="h-4 w-4 text-[#98a2b3]" />
-          <span className="text-sm font-medium tracking-tight text-[#eceff4]">
-            Websites · APIs · CDN / Edge · Backends · Databases · Cloud / K8s · AI Agents
-          </span>
-        </div>
-
-        <div className="grid grid-cols-2 gap-4 py-2 text-[#667085]">
-          <div className="flex justify-center">
-            <ArrowDown className="h-4 w-4 animate-pulse-subtle" />
+      <div className="space-y-3 p-4 sm:p-5">
+        {/* Layer 1: Protected Infrastructure */}
+        <div className="rounded border border-[#1d2028] bg-[#07080b] p-3">
+          <div className="mb-2 flex items-center justify-between">
+            <span className="font-mono-tech text-[10px] uppercase tracking-wider text-[#6b7280]">
+              01 · Monitored Infrastructure Planes
+            </span>
+            <span className="font-mono-tech text-[10px] text-[#a1a7b3]">7 Security Domains</span>
           </div>
-          <div className="flex justify-center">
-            <ArrowDown className="h-4 w-4 animate-pulse-subtle" />
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          <div className="rounded-lg border border-[#232934] bg-[#0d1016] p-4">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <ShieldCheck className="h-4 w-4 text-[#30a46c]" />
-                <span className="text-sm font-medium text-[#eceff4]">Inline Gateway & Proxy</span>
+          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4 lg:grid-cols-7">
+            {ingressSources.map((src) => (
+              <div
+                key={src}
+                className="rounded border border-[#1d2028] bg-[#0b0c10] px-2 py-1.5 text-center font-mono-tech text-[11px] text-[#d1d5db]"
+              >
+                {src}
               </div>
-              {stats && (
-                <span className="font-mono-tech text-[11px] text-[#98a2b3]">
+            ))}
+          </div>
+        </div>
+
+        {/* Connector */}
+        <div className="grid grid-cols-2 gap-3 px-6">
+          <div className="flex justify-center">
+            <div className="h-3 w-px bg-[#2c313d]" />
+          </div>
+          <div className="flex justify-center">
+            <div className="h-3 w-px bg-[#2c313d]" />
+          </div>
+        </div>
+
+        {/* Layer 2: Dual Ingestion Planes */}
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          <div className="rounded border border-[#1d2028] bg-[#07080b] p-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-[#f4f5f7]">
+                Active Inline Reverse Proxy
+              </span>
+              {stats ? (
+                <span className="font-mono-tech text-[11px] text-[#a1a7b3] tabular-nums">
                   {stats.gatewayTotal} req · {stats.gatewayEnforced} enforced
                 </span>
+              ) : (
+                <code className="font-mono-tech text-[10px] text-[#ef4444]">
+                  /gateway/:slug/*
+                </code>
               )}
             </div>
-            <p className="mt-1.5 text-xs text-[#98a2b3]">
-              Reverse proxy, virtual header/CORS patching, secret redaction & authz enforcement
+            <p className="mt-1.5 text-xs leading-relaxed text-[#a1a7b3]">
+              Canonicalizes paths, strips spoofed identity headers, signs X-Aegis-Context, redacts
+              response secrets, and applies live virtual patches.
             </p>
           </div>
 
-          <div className="rounded-lg border border-[#232934] bg-[#0d1016] p-4">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Database className="h-4 w-4 text-[#98a2b3]" />
-                <span className="text-sm font-medium text-[#eceff4]">Telemetry & 24/7 Scanner</span>
-              </div>
-              {stats && (
-                <span className="font-mono-tech text-[11px] text-[#98a2b3]">
+          <div className="rounded border border-[#1d2028] bg-[#07080b] p-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-[#f4f5f7]">
+                Telemetry, OTLP &amp; Active Scanner
+              </span>
+              {stats ? (
+                <span className="font-mono-tech text-[11px] text-[#a1a7b3] tabular-nums">
                   {stats.telemetryEvents} events · {stats.scansCompleted ?? 0} scans
                 </span>
+              ) : (
+                <code className="font-mono-tech text-[10px] text-[#a1a7b3]">
+                  /api/v1/telemetry/*
+                </code>
               )}
             </div>
-            <p className="mt-1.5 text-xs text-[#98a2b3]">
-              Continuous web/CDN/TLS probes, DB audit, Cloud/K8s posture, AI traces & OTel
+            <p className="mt-1.5 text-xs leading-relaxed text-[#a1a7b3]">
+              Ingests normalized events and OpenTelemetry OTLP/JSON spans alongside SSRF-guarded
+              HTTP header, CORS, cache, and asset audits.
             </p>
           </div>
         </div>
 
-        <div className="mt-2 grid grid-cols-2 gap-4 text-center text-xs text-[#98a2b3]">
-          <div className="flex flex-col items-center">
-            <ArrowDown className="mb-1 h-3.5 w-3.5 text-[#667085]" />
-            <span className="font-medium text-[#d0d7e2]">Hardened Origin & Virtual Patches</span>
-          </div>
-          <div className="flex flex-col items-center">
-            <ArrowDown className="mb-1 h-3.5 w-3.5 text-[#667085]" />
-            <span className="font-medium text-[#d0d7e2]">Normalized Event Pipeline</span>
-          </div>
+        {/* Connector */}
+        <div className="flex justify-center">
+          <div className="h-3 w-px bg-[#dc2626]/60" />
         </div>
 
-        <div className="flex justify-center py-2">
-          <ArrowDown className="h-4 w-4 text-[#e5484d]/80" />
-        </div>
-
-        <div className="rounded-lg border border-[#e5484d]/55 bg-[#0c0e13] px-5 py-4 text-center shadow-[inset_0_0_24px_rgba(229,72,77,0.04)]">
-          <div className="flex items-center justify-center gap-2.5">
-            <img
-              src="/brand/securax-icon.png"
-              alt="SECURAX"
-              className="h-5 w-5 rounded object-contain"
-            />
-            <span className="font-mono-tech text-xs font-semibold uppercase tracking-[0.14em] text-[#eceff4]">
-              SECURAX CENTRAL AI SECURITY ANALYST
-            </span>
-          </div>
-          <p className="mt-1.5 font-mono-tech text-xs text-[#98a2b3]">
-            Detect · Correlate · Investigate · Generate Patch · Auto-Fix · Verify Logs
-          </p>
-          {stats && (
-            <div className="mt-2.5 flex flex-wrap items-center justify-center gap-4 border-t border-[#1c212b] pt-2.5 font-mono-tech text-[11px] text-[#98a2b3]">
-              <span>
-                OPEN INCIDENTS:{' '}
-                <strong className={stats.openIncidents > 0 ? 'text-[#e5484d]' : 'text-[#30a46c]'}>
-                  {stats.openIncidents}
-                </strong>
-              </span>
-              <span>
-                ACTIVE FIXES / BLOCKS:{' '}
-                <strong className="text-[#eceff4]">{stats.activeRestrictions}</strong>
-              </span>
-              <span>
-                POSTURE SCORE:{' '}
-                <strong
-                  className={
-                    stats.overallScore >= 85
-                      ? 'text-[#30a46c]'
-                      : stats.overallScore >= 60
-                        ? 'text-[#e5a93c]'
-                        : 'text-[#e5484d]'
-                  }
-                >
-                  {stats.overallScore}/100
-                </strong>
-              </span>
+        {/* Layer 3: Central Detection & AI Security Analyst */}
+        <div className="rounded border border-[#dc2626]/40 bg-[#0d0a0b] p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <SecuraxEmblem size="sm" className="border border-[#2c313d] bg-[#050507] p-0.5" />
+              <div>
+                <div className="text-xs font-semibold text-[#f4f5f7]">
+                  Central AI Security Analyst &amp; Detection Engine
+                </div>
+                <div className="font-mono-tech text-[11px] text-[#a1a7b3]">
+                  72 versioned rules · 6 behavioral models · 15-minute kill-chain correlation ·
+                  14-step investigation
+                </div>
+              </div>
             </div>
-          )}
-        </div>
 
-        <div className="flex justify-center py-2">
-          <ArrowDown className="h-4 w-4 text-[#667085]" />
-        </div>
-
-        <div className="rounded-lg border border-[#232934] bg-[#0d1016] px-5 py-4 text-center">
-          <div className="flex items-center justify-center gap-2">
-            <Activity className="h-4 w-4 text-[#30a46c]" />
-            <span className="font-mono-tech text-xs font-semibold uppercase tracking-[0.14em] text-[#eceff4]">
-              AUTONOMOUS RESPONSE + OWNER AUTOMATION
-            </span>
+            {stats && (
+              <div className="flex flex-wrap items-center gap-4 font-mono-tech text-[11px] tabular-nums">
+                <span className="text-[#a1a7b3]">
+                  Open Incidents:{' '}
+                  <strong className={stats.openIncidents > 0 ? 'text-[#f87171]' : 'text-[#4ade80]'}>
+                    {stats.openIncidents}
+                  </strong>
+                </span>
+                <span className="text-[#a1a7b3]">
+                  Active Blocks: <strong className="text-[#f4f5f7]">{stats.activeRestrictions}</strong>
+                </span>
+                <span className="text-[#a1a7b3]">
+                  Score:{' '}
+                  <strong
+                    className={
+                      stats.overallScore >= 85
+                        ? 'text-[#4ade80]'
+                        : stats.overallScore >= 60
+                          ? 'text-[#fbbf24]'
+                          : 'text-[#f87171]'
+                    }
+                  >
+                    {stats.overallScore}/100
+                  </strong>
+                </span>
+              </div>
+            )}
           </div>
-          <p className="mt-1.5 text-xs text-[#98a2b3]">
-            Dashboard · Multi-Sheet Excel (.XLSX) · Google Sheets · Email · WhatsApp · SMS · Slack · Teams · Webhooks
-          </p>
+        </div>
+
+        {/* Connector */}
+        <div className="flex justify-center">
+          <div className="h-3 w-px bg-[#2c313d]" />
+        </div>
+
+        {/* Layer 4: Enforcement & Reporting */}
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="rounded border border-[#1d2028] bg-[#07080b] px-3.5 py-2.5">
+            <div className="font-mono-tech text-[10px] uppercase tracking-wider text-[#6b7280]">
+              Deterministic Policy Actions
+            </div>
+            <div className="mt-1 font-mono-tech text-xs text-[#d1d5db]">
+              ALLOW · BLOCK · THROTTLE · CHALLENGE · REQUIRE_APPROVAL
+            </div>
+          </div>
+          <div className="rounded border border-[#1d2028] bg-[#07080b] px-3.5 py-2.5">
+            <div className="font-mono-tech text-[10px] uppercase tracking-wider text-[#6b7280]">
+              Verified Reports &amp; Escalations
+            </div>
+            <div className="mt-1 text-xs text-[#d1d5db]">
+              XLSX, CSV, Markdown, JSON, Google Sheets, Email, WhatsApp, SMS, Slack, Teams, Webhooks
+            </div>
+          </div>
         </div>
       </div>
     </div>

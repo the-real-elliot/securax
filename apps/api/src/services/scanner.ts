@@ -3,7 +3,7 @@ import type { AegisConfig } from '../config.js';
 import type { AegisDatabase } from '../db/database.js';
 import { generateId } from '../lib/crypto.js';
 import { securityEventBus } from '../lib/events-bus.js';
-import { validateOutboundUrl } from '../lib/ssrf.js';
+import { validateOutboundUrl, ssrfSafeFetch } from '../lib/ssrf.js';
 import type { IngestTelemetryItemInput, TelemetryService } from './telemetry.js';
 
 export class VulnerabilityScannerService {
@@ -48,11 +48,15 @@ export class VulnerabilityScannerService {
         // Check 1A: Root HTTP security headers, TLS/HTTPS, cookies, server banner
         checksExecuted += 4;
         try {
-          const res = await fetch(base, {
-            method: 'GET',
-            redirect: 'manual',
-            signal: AbortSignal.timeout(4500),
-          });
+          const res = await ssrfSafeFetch(
+            base,
+            { method: 'GET', signal: AbortSignal.timeout(4500) },
+            {
+              allowLocalLoopback: this.config.allowLocalUpstreams,
+              passThroughRedirects: true,
+              timeoutMs: 4500,
+            }
+          );
           const hdrs: Record<string, string> = {};
           res.headers.forEach((v, k) => {
             hdrs[k.toLowerCase()] = v;
@@ -107,12 +111,19 @@ export class VulnerabilityScannerService {
         // Check 1B: CORS Arbitrary Origin Reflection Probe
         checksExecuted += 1;
         try {
-          const corsRes = await fetch(base, {
-            method: 'GET',
-            headers: { Origin: 'https://untrusted-probe.invalid' },
-            redirect: 'manual',
-            signal: AbortSignal.timeout(3500),
-          });
+          const corsRes = await ssrfSafeFetch(
+            base,
+            {
+              method: 'GET',
+              headers: { Origin: 'https://untrusted-probe.invalid' },
+              signal: AbortSignal.timeout(3500),
+            },
+            {
+              allowLocalLoopback: this.config.allowLocalUpstreams,
+              passThroughRedirects: true,
+              timeoutMs: 3500,
+            }
+          );
           const acao = corsRes.headers.get('access-control-allow-origin') ?? '';
           const acac = corsRes.headers.get('access-control-allow-credentials') ?? '';
           if (
@@ -138,12 +149,19 @@ export class VulnerabilityScannerService {
         // Check 1C: CDN Cache Poisoning X-Forwarded-Host Reflection Probe
         checksExecuted += 1;
         try {
-          const poisonRes = await fetch(base, {
-            method: 'GET',
-            headers: { 'X-Forwarded-Host': 'securax-cache-probe.invalid' },
-            redirect: 'manual',
-            signal: AbortSignal.timeout(3500),
-          });
+          const poisonRes = await ssrfSafeFetch(
+            base,
+            {
+              method: 'GET',
+              headers: { 'X-Forwarded-Host': 'securax-cache-probe.invalid' },
+              signal: AbortSignal.timeout(3500),
+            },
+            {
+              allowLocalLoopback: this.config.allowLocalUpstreams,
+              passThroughRedirects: true,
+              timeoutMs: 3500,
+            }
+          );
           const bodyPreview = (await poisonRes.text()).slice(0, 4000);
           if (bodyPreview.includes('securax-cache-probe.invalid')) {
             eventsToIngest.push({
@@ -172,11 +190,15 @@ export class VulnerabilityScannerService {
         for (const sp of sensitivePaths) {
           checksExecuted += 1;
           try {
-            const pRes = await fetch(`${base}${sp}`, {
-              method: 'GET',
-              redirect: 'manual',
-              signal: AbortSignal.timeout(2500),
-            });
+            const pRes = await ssrfSafeFetch(
+              `${base}${sp}`,
+              { method: 'GET', signal: AbortSignal.timeout(2500) },
+              {
+                allowLocalLoopback: this.config.allowLocalUpstreams,
+                passThroughRedirects: true,
+                timeoutMs: 2500,
+              }
+            );
             if (pRes.status === 200) {
               const snippet = (await pRes.text()).slice(0, 500);
               const looksReal =

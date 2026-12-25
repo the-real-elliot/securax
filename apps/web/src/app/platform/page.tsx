@@ -10,10 +10,9 @@ import {
   Cpu,
   Lock,
   LogOut,
-  Radio,
 } from 'lucide-react';
 import { AiProviderKeysPanel } from '@/components/AiProviderKeysPanel';
-import { SecuraxCompactBrand } from '@/components/SecuraxLogo';
+import { SecuraxCompactBrand, SecuraxLogo } from '@/components/SecuraxLogo';
 import { IntegrationBadge, SeverityBadge } from '@/components/StatusBadge';
 import { apiFetch, getApiBase, getStoredToken, setStoredToken } from '@/lib/api';
 
@@ -101,14 +100,6 @@ export default function PlatformConsolePage() {
   useEffect(() => {
     if (getStoredToken(true)) {
       loadPlatform();
-    } else {
-      apiFetch<{ user?: { role: string } }>('/api/v1/auth/me', { platform: true })
-        .then((me) => {
-          if (me.user?.role === 'platform_owner') {
-            loadPlatform();
-          }
-        })
-        .catch(() => undefined);
     }
   }, [loadPlatform]);
 
@@ -201,33 +192,41 @@ export default function PlatformConsolePage() {
 
   if (!authed || !data) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#060709] p-6 text-[#eceff4] aegis-grid-bg">
-        <div className="w-full max-w-md rounded-xl border border-[#e5484d]/40 bg-[#0b0d12] p-6">
-          <div className="flex items-center justify-between border-b border-[#181d25] pb-4">
-            <div className="flex items-center gap-2.5">
-              <Lock className="h-4 w-4 text-[#e5484d]" />
-              <span className="font-mono-tech text-xs font-semibold uppercase tracking-[0.14em]">
-                SECURAX™ PLATFORM OWNER CONSOLE
-              </span>
-            </div>
-            <Link href="/" className="text-xs text-[#98a2b3] hover:text-[#eceff4]">
-              <ArrowLeft className="h-4 w-4" />
+      <div className="flex min-h-screen items-center justify-center bg-[#050507] p-4 text-[#f4f5f7] securax-grid-surface sm:p-6">
+        <div className="w-full max-w-md overflow-hidden rounded-lg border border-[#1d2028] bg-[#0b0c10]">
+          <div className="flex items-center justify-between border-b border-[#1d2028] bg-[#040406] px-6 py-4">
+            <SecuraxLogo size="nav" />
+            <Link
+              href="/"
+              aria-label="Back to home"
+              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded border border-[#1d2028] bg-[#0b0c10] px-2.5 py-1 text-xs text-[#a1a7b3] hover:text-white"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              Home
             </Link>
           </div>
-          <p className="mt-3 text-xs text-[#98a2b3]">
-            Isolated infrastructure operator boundary. Customer tenant accounts are strictly blocked
-            from this namespace.
-          </p>
+
+          <div className="p-6 sm:p-7">
+          <div>
+            <div className="flex items-center gap-2 font-mono-tech text-[11px] uppercase tracking-wider text-[#ef4444]">
+              <Lock className="h-3.5 w-3.5" />
+              Platform Owner Console
+            </div>
+            <p className="mt-1.5 text-xs leading-relaxed text-[#a1a7b3]">
+              Isolated infrastructure operator boundary. Customer tenant accounts are blocked from
+              accessing this namespace.
+            </p>
+          </div>
 
           {error && (
-            <div className="mt-4 rounded border border-[#e5484d]/50 bg-[#e5484d]/10 p-3 text-xs text-[#ff878a]">
+            <div className="mt-4 rounded border border-[#dc2626]/50 bg-[#dc2626]/10 p-3 text-xs text-[#fca5a5]">
               {error}
             </div>
           )}
 
           <form onSubmit={handlePlatformLogin} className="mt-5 space-y-3.5">
             <div>
-              <label className="mb-1 block font-mono-tech text-[11px] uppercase text-[#98a2b3]">
+              <label className="mb-1 block font-mono-tech text-[11px] uppercase text-[#a1a7b3]">
                 Platform Owner User / Email
               </label>
               <input
@@ -236,11 +235,11 @@ export default function PlatformConsolePage() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="admin@securax.io (or admin)"
-                className="w-full rounded-lg border border-[#232a36] bg-[#07090d] px-3 py-2 text-sm text-[#eceff4]"
+                className="w-full rounded border border-[#2c313d] bg-[#050507] px-3 py-2 text-sm text-[#f4f5f7] focus:border-[#dc2626] focus:outline-none"
               />
             </div>
             <div>
-              <label className="mb-1 block font-mono-tech text-[11px] uppercase text-[#98a2b3]">
+              <label className="mb-1 block font-mono-tech text-[11px] uppercase text-[#a1a7b3]">
                 Password
               </label>
               <input
@@ -249,44 +248,51 @@ export default function PlatformConsolePage() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Platform owner credential"
-                className="w-full rounded-lg border border-[#232a36] bg-[#07090d] px-3 py-2 text-sm text-[#eceff4]"
+                className="w-full rounded border border-[#2c313d] bg-[#050507] px-3 py-2 text-sm text-[#f4f5f7] focus:border-[#dc2626] focus:outline-none"
               />
             </div>
             <button
               disabled={busy}
               type="submit"
-              className="w-full rounded-lg border border-[#e5484d]/60 bg-[#e5484d]/15 py-2.5 text-xs font-semibold uppercase tracking-wider text-[#eceff4] hover:bg-[#e5484d]/25"
+              className="w-full rounded border border-[#dc2626] bg-[#dc2626] py-2.5 text-xs font-medium text-white transition-colors hover:bg-[#b91c1c] disabled:opacity-50"
             >
               {busy ? 'Verifying Operator...' : 'Authenticate Platform Owner'}
             </button>
           </form>
+          </div>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-[#060709] text-[#eceff4]">
-      <header className="border-b border-[#191f28] bg-[#060709]">
-        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-6">
-          <div className="flex flex-wrap items-center gap-3">
-            <SecuraxCompactBrand subtitle="PLATFORM OWNER ADMINISTRATION CONSOLE · MULTI-TENANT CONTROL" />
-            <span className="flex items-center gap-1 rounded border border-[#1d232d] bg-[#0b0d12] px-2 py-1 font-mono-tech text-[10px] text-[#98a2b3]">
-              <Radio className={`h-2.5 w-2.5 ${sseLive ? 'text-[#30a46c]' : 'text-[#667085]'}`} />
-              {sseLive ? 'SSE LIVE' : 'SYNC'}
+    <div className="min-h-screen bg-[#050507] text-[#f4f5f7]">
+      <header className="sticky top-0 z-30 border-b border-[#1d2028] bg-[#050507]">
+        <div className="mx-auto flex h-14 max-w-[1440px] items-center justify-between gap-3 px-4 sm:px-6">
+          <div className="flex min-w-0 items-center gap-3">
+            <Link href="/" className="min-w-0">
+              <SecuraxCompactBrand subtitle="PLATFORM OWNER CONSOLE" />
+            </Link>
+            <span className="hidden items-center gap-1.5 rounded border border-[#1d2028] bg-[#0b0c10] px-2 py-0.5 font-mono-tech text-[10px] text-[#a1a7b3] sm:inline-flex">
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  sseLive ? 'bg-[#22c55e]' : 'bg-[#6b7280]'
+                }`}
+              />
+              {sseLive ? 'SSE Live' : 'Polling'}
             </span>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex shrink-0 items-center gap-2">
             <button
               onClick={() => loadPlatform()}
-              className="rounded border border-[#232a36] bg-[#0d1016] px-3 py-1.5 text-xs text-[#d0d7e2] hover:border-[#374254]"
+              className="whitespace-nowrap rounded border border-[#2c313d] bg-[#0b0c10] px-3 py-1.5 text-xs text-[#d1d5db] hover:border-[#4b5563]"
             >
-              Refresh Metrics
+              Refresh
             </button>
             <button
               onClick={logout}
-              className="flex items-center gap-1 rounded border border-[#232a36] bg-[#0d1016] px-3 py-1.5 text-xs text-[#98a2b3] hover:border-[#e5484d]/40 hover:text-[#eceff4]"
+              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-[#2c313d] bg-[#0b0c10] px-3 py-1.5 text-xs text-[#a1a7b3] hover:border-[#dc2626]/50 hover:text-white"
             >
               <LogOut className="h-3.5 w-3.5" />
               Sign Out
@@ -297,242 +303,297 @@ export default function PlatformConsolePage() {
 
       <main className="mx-auto max-w-[1440px] space-y-6 px-4 py-6 sm:px-6">
         {error && (
-          <div className="rounded-lg border border-[#e5484d]/50 bg-[#e5484d]/10 px-4 py-2.5 text-xs text-[#ff878a]">
+          <div className="rounded border border-[#dc2626]/50 bg-[#dc2626]/10 px-4 py-2.5 text-xs text-[#fca5a5]">
             {error}
           </div>
         )}
+
         {/* Global Health Metrics */}
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
-          <div className="rounded-xl border border-[#1d232d] bg-[#0b0d12] p-4">
-            <div className="flex items-center justify-between font-mono-tech text-[10px] uppercase text-[#667085]">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <div className="rounded-lg border border-[#1d2028] bg-[#0b0c10] p-4">
+            <div className="flex items-center justify-between font-mono-tech text-[10px] uppercase text-[#6b7280]">
               <span>Gateway Health</span>
-              <Activity className="h-3.5 w-3.5 text-[#30a46c]" />
+              <Activity className="h-3.5 w-3.5 text-[#22c55e]" />
             </div>
-            <div className="mt-2 font-mono-tech text-2xl font-semibold text-[#30a46c]">
+            <div className="mt-2 font-mono-tech text-xl font-semibold text-[#4ade80]">
               {data.overview.gatewayHealth.status.toUpperCase()}
             </div>
-            <div className="mt-1 font-mono-tech text-[11px] text-[#98a2b3]">
-              {data.overview.gatewayHealth.totalRequests} reqs · Avg{' '}
+            <div className="mt-1 font-mono-tech text-[11px] text-[#a1a7b3] tabular-nums">
+              {data.overview.gatewayHealth.totalRequests} req · Avg{' '}
               {data.overview.gatewayHealth.avgLatencyMs}ms
             </div>
           </div>
 
-          <div className="rounded-xl border border-[#1d232d] bg-[#0b0d12] p-4">
-            <div className="flex items-center justify-between font-mono-tech text-[10px] uppercase text-[#667085]">
-              <span>Database & TimescaleDB</span>
-              <Cpu className="h-3.5 w-3.5 text-[#30a46c]" />
+          <div className="rounded-lg border border-[#1d2028] bg-[#0b0c10] p-4">
+            <div className="flex items-center justify-between font-mono-tech text-[10px] uppercase text-[#6b7280]">
+              <span>Database Engine</span>
+              <Cpu className="h-3.5 w-3.5 text-[#22c55e]" />
             </div>
-            <div className="mt-2 font-mono-tech text-lg font-semibold text-[#eceff4]">
+            <div className="mt-2 font-mono-tech text-sm font-semibold text-[#f4f5f7]">
               {data.overview.database?.timescaledbEnabled
                 ? `POSTGRES + TIMESCALE ${data.overview.database.timescaleVersion ?? ''}`.trim()
                 : data.overview.database?.engine === 'postgresql'
                   ? 'POSTGRESQL CLUSTER'
                   : 'POSTGRESQL (EMBEDDED)'}
             </div>
-            <div className="mt-1 font-mono-tech text-[11px] text-[#98a2b3]">
+            <div className="mt-1 font-mono-tech text-[11px] text-[#a1a7b3]">
               {data.overview.database?.timescaledbEnabled
-                ? `${data.overview.database.hypertables.length} Timescale hypertables active`
-                : 'PostgreSQL active · Set DATABASE_URL / TimescaleDB for hypertables'}
+                ? `${data.overview.database.hypertables.length} hypertables active`
+                : 'Relational persistence active'}
             </div>
           </div>
 
-          <div className="rounded-xl border border-[#1d232d] bg-[#0b0d12] p-4">
-            <div className="flex items-center justify-between font-mono-tech text-[10px] uppercase text-[#667085]">
+          <div className="rounded-lg border border-[#1d2028] bg-[#0b0c10] p-4">
+            <div className="flex items-center justify-between font-mono-tech text-[10px] uppercase text-[#6b7280]">
               <span>Organizations</span>
-              <Building2 className="h-3.5 w-3.5 text-[#98a2b3]" />
+              <Building2 className="h-3.5 w-3.5 text-[#a1a7b3]" />
             </div>
-            <div className="mt-2 font-mono-tech text-2xl font-semibold text-[#eceff4]">
+            <div className="mt-2 font-mono-tech text-2xl font-semibold text-[#f4f5f7] tabular-nums">
               {data.overview.organizations.total}
             </div>
-            <div className="mt-1 font-mono-tech text-[11px] text-[#98a2b3]">
-              Active: {data.overview.organizations.active} · Suspended:{' '}
+            <div className="mt-1 font-mono-tech text-[11px] text-[#a1a7b3] tabular-nums">
+              Active {data.overview.organizations.active} · Suspended{' '}
               {data.overview.organizations.suspended}
             </div>
           </div>
 
-          <div className="rounded-xl border border-[#1d232d] bg-[#0b0d12] p-4">
-            <div className="flex items-center justify-between font-mono-tech text-[10px] uppercase text-[#667085]">
+          <div className="rounded-lg border border-[#1d2028] bg-[#0b0c10] p-4">
+            <div className="flex items-center justify-between font-mono-tech text-[10px] uppercase text-[#6b7280]">
               <span>Event Ingestion</span>
-              <Cpu className="h-3.5 w-3.5 text-[#98a2b3]" />
+              <Cpu className="h-3.5 w-3.5 text-[#a1a7b3]" />
             </div>
-            <div className="mt-2 font-mono-tech text-2xl font-semibold text-[#eceff4]">
+            <div className="mt-2 font-mono-tech text-2xl font-semibold text-[#f4f5f7] tabular-nums">
               {data.overview.ingestion.totalEvents}
             </div>
-            <div className="mt-1 font-mono-tech text-[11px] text-[#98a2b3]">
+            <div className="mt-1 font-mono-tech text-[11px] text-[#a1a7b3] tabular-nums">
               Worker jobs tracked: {data.jobs.recent.length}
             </div>
           </div>
 
-          <div className="rounded-xl border border-[#1d232d] bg-[#0b0d12] p-4">
-            <div className="flex items-center justify-between font-mono-tech text-[10px] uppercase text-[#667085]">
-              <span>Platform Incidents</span>
-              <AlertTriangle className="h-3.5 w-3.5 text-[#e5484d]" />
+          <div className="rounded-lg border border-[#1d2028] bg-[#0b0c10] p-4">
+            <div className="flex items-center justify-between font-mono-tech text-[10px] uppercase text-[#6b7280]">
+              <span>Critical Incidents</span>
+              <AlertTriangle className="h-3.5 w-3.5 text-[#dc2626]" />
             </div>
-            <div className="mt-2 font-mono-tech text-2xl font-semibold text-[#e5484d]">
+            <div className="mt-2 font-mono-tech text-2xl font-semibold text-[#f87171] tabular-nums">
               {data.overview.incidents.activeCritical}
             </div>
-            <div className="mt-1 font-mono-tech text-[11px] text-[#98a2b3]">
-              Critical open out of {data.overview.incidents.total} total
+            <div className="mt-1 font-mono-tech text-[11px] text-[#a1a7b3] tabular-nums">
+              Out of {data.overview.incidents.total} total incidents
             </div>
           </div>
         </div>
 
-        {/* Universal AI Engine Keys (OpenAI, Claude, Gemini, Groq, OpenRouter, Custom) */}
+        {/* Universal AI Keys */}
         <AiProviderKeysPanel mode="platform" onChanged={loadPlatform} />
 
-        {/* Customer Organizations */}
-        <div className="rounded-xl border border-[#1d232d] bg-[#0b0d12] p-5">
-          <div className="mb-3 font-mono-tech text-xs uppercase tracking-wider text-[#eceff4]">
+        {/* Organizations Table */}
+        <div className="overflow-hidden rounded-lg border border-[#1d2028] bg-[#0b0c10]">
+          <div className="border-b border-[#1d2028] px-5 py-3.5 font-mono-tech text-xs font-semibold uppercase tracking-wider text-[#f4f5f7]">
             Customer Organizations ({data.organizations.length})
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-[#181d25] font-mono-tech text-[10px] uppercase text-[#667085]">
+            <table className="w-full min-w-[720px] text-left text-xs">
+              <thead className="border-b border-[#1d2028] bg-[#111319] font-mono-tech text-[10px] uppercase text-[#6b7280]">
                 <tr>
-                  <th className="py-2 pr-3">Organization</th>
-                  <th className="py-2 pr-3">Mode</th>
-                  <th className="py-2 pr-3">Projects</th>
-                  <th className="py-2 pr-3">Gateway Reqs</th>
-                  <th className="py-2 pr-3">Open Incidents</th>
-                  <th className="py-2 pr-3">Score</th>
-                  <th className="py-2 pr-3">Status</th>
-                  <th className="py-2">Action</th>
+                  <th className="px-4 py-2.5">Organization</th>
+                  <th className="px-4 py-2.5">Mode</th>
+                  <th className="px-4 py-2.5 text-right">Projects</th>
+                  <th className="px-4 py-2.5 text-right">Gateway Reqs</th>
+                  <th className="px-4 py-2.5 text-right">Open Incidents</th>
+                  <th className="px-4 py-2.5 text-right">Score</th>
+                  <th className="px-4 py-2.5">Status</th>
+                  <th className="px-4 py-2.5 text-right">Action</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#141820]">
-                {data.organizations.map((org) => (
-                  <tr key={String(org.id)}>
-                    <td className="py-2.5 pr-3 font-medium text-[#eceff4]">
-                      {String(org.name)}
-                      <span className="ml-2 font-mono-tech text-[10px] text-[#667085]">
-                        {String(org.id)}
-                      </span>
-                    </td>
-                    <td className="py-2.5 pr-3 font-mono-tech text-[11px]">
-                      {String(org.operating_mode)}
-                    </td>
-                    <td className="py-2.5 pr-3 font-mono-tech">{String(org.project_count ?? 0)}</td>
-                    <td className="py-2.5 pr-3 font-mono-tech">
-                      {String(org.gateway_requests ?? 0)}
-                    </td>
-                    <td className="py-2.5 pr-3 font-mono-tech">
-                      {String(org.open_incidents ?? 0)}
-                    </td>
-                    <td className="py-2.5 pr-3 font-mono-tech text-[#30a46c]">
-                      {String(org.overall_score ?? 100)}
-                    </td>
-                    <td className="py-2.5 pr-3 font-mono-tech text-[11px] uppercase">
-                      <span
-                        className={
-                          org.status === 'active' ? 'text-[#30a46c]' : 'text-[#e5484d]'
-                        }
-                      >
-                        {String(org.status)}
-                      </span>
-                    </td>
-                    <td className="py-2.5">
-                      <button
-                        disabled={busy}
-                        onClick={() => toggleOrgStatus(String(org.id), String(org.status))}
-                        className="rounded border border-[#232a36] bg-[#10141b] px-2.5 py-1 text-[11px] text-[#d0d7e2] hover:border-[#e5484d]/50"
-                      >
-                        {org.status === 'active' ? 'Suspend' : 'Activate'}
-                      </button>
+              <tbody className="divide-y divide-[#161820]">
+                {data.organizations.length === 0 ? (
+                  <tr>
+                    <td colSpan={8} className="px-4 py-6 text-center text-[#6b7280]">
+                      No customer organizations provisioned yet.
                     </td>
                   </tr>
-                ))}
+                ) : (
+                  data.organizations.map((org) => (
+                    <tr key={String(org.id)} className="hover:bg-[#111319]/60">
+                      <td className="px-4 py-2.5 font-medium text-[#f4f5f7]">
+                        {String(org.name)}
+                        <span className="ml-2 font-mono-tech text-[10px] text-[#6b7280]">
+                          {String(org.id)}
+                        </span>
+                      </td>
+                      <td className="px-4 py-2.5 font-mono-tech text-[11px] text-[#a1a7b3]">
+                        {String(org.operating_mode)}
+                      </td>
+                      <td className="px-4 py-2.5 text-right font-mono-tech tabular-nums">
+                        {String(org.project_count ?? 0)}
+                      </td>
+                      <td className="px-4 py-2.5 text-right font-mono-tech tabular-nums">
+                        {String(org.gateway_requests ?? 0)}
+                      </td>
+                      <td className="px-4 py-2.5 text-right font-mono-tech tabular-nums">
+                        {String(org.open_incidents ?? 0)}
+                      </td>
+                      <td className="px-4 py-2.5 text-right font-mono-tech text-[#4ade80] tabular-nums">
+                        {String(org.overall_score ?? 100)}
+                      </td>
+                      <td className="px-4 py-2.5 font-mono-tech text-[11px] uppercase">
+                        <span
+                          className={
+                            org.status === 'active' ? 'text-[#4ade80]' : 'text-[#f87171]'
+                          }
+                        >
+                          {String(org.status)}
+                        </span>
+                      </td>
+                      <td className="px-4 py-2.5 text-right">
+                        <button
+                          disabled={busy}
+                          onClick={() => toggleOrgStatus(String(org.id), String(org.status))}
+                          className="rounded border border-[#2c313d] bg-[#111319] px-2.5 py-1 text-[11px] text-[#d1d5db] hover:border-[#dc2626]/50"
+                        >
+                          {org.status === 'active' ? 'Suspend' : 'Activate'}
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           </div>
         </div>
 
-        {/* Platform Incidents + Notification Deliveries + Background Jobs */}
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-          <div className="rounded-xl border border-[#1d232d] bg-[#0b0d12] p-5">
-            <div className="mb-3 font-mono-tech text-xs uppercase tracking-wider text-[#eceff4]">
+        {/* Cross-Platform Incidents & Notification Delivery Monitor */}
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+          <div className="overflow-hidden rounded-lg border border-[#1d2028] bg-[#0b0c10]">
+            <div className="border-b border-[#1d2028] px-5 py-3.5 font-mono-tech text-xs font-semibold uppercase tracking-wider text-[#f4f5f7]">
               Cross-Platform Security Incidents ({data.incidents.length})
             </div>
-            <div className="max-h-72 space-y-2 overflow-y-auto pr-1 text-xs">
-              {data.incidents.map((i) => (
-                <div
-                  key={String(i.id)}
-                  className="flex items-center justify-between gap-2 rounded border border-[#1a2029] bg-[#0e1218] px-3 py-2"
-                >
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <SeverityBadge severity={String(i.severity)} />
-                      <span className="font-mono-tech text-[10px] text-[#98a2b3]">
-                        {String(i.org_name)}
-                      </span>
-                    </div>
-                    <div className="mt-1 truncate text-[#eceff4]">{String(i.title)}</div>
-                  </div>
-                  <span className="font-mono-tech text-[10px] uppercase text-[#667085]">
-                    {String(i.status)}
-                  </span>
-                </div>
-              ))}
+            <div className="max-h-72 overflow-x-auto overflow-y-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-[#1d2028] bg-[#111319] font-mono-tech text-[10px] uppercase text-[#6b7280]">
+                  <tr>
+                    <th className="px-4 py-2">Severity</th>
+                    <th className="px-4 py-2">Organization &amp; Title</th>
+                    <th className="px-4 py-2 text-right">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#161820]">
+                  {data.incidents.length === 0 ? (
+                    <tr>
+                      <td colSpan={3} className="px-4 py-5 text-center text-[#6b7280]">
+                        No incidents recorded across organizations.
+                      </td>
+                    </tr>
+                  ) : (
+                    data.incidents.map((i) => (
+                      <tr key={String(i.id)}>
+                        <td className="px-4 py-2.5 align-top">
+                          <SeverityBadge severity={String(i.severity)} />
+                        </td>
+                        <td className="px-4 py-2.5">
+                          <div className="font-mono-tech text-[10px] text-[#a1a7b3]">
+                            {String(i.org_name)}
+                          </div>
+                          <div className="text-[#f4f5f7]">{String(i.title)}</div>
+                        </td>
+                        <td className="px-4 py-2.5 text-right font-mono-tech text-[10px] uppercase text-[#6b7280]">
+                          {String(i.status)}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
             </div>
           </div>
 
-          <div className="rounded-xl border border-[#1d232d] bg-[#0b0d12] p-5">
-            <div className="mb-3 font-mono-tech text-xs uppercase tracking-wider text-[#eceff4]">
-              Notification Delivery & Failure Monitor ({data.deliveries.length})
+          <div className="overflow-hidden rounded-lg border border-[#1d2028] bg-[#0b0c10]">
+            <div className="border-b border-[#1d2028] px-5 py-3.5 font-mono-tech text-xs font-semibold uppercase tracking-wider text-[#f4f5f7]">
+              Notification Delivery Monitor ({data.deliveries.length})
             </div>
-            <div className="max-h-72 space-y-2 overflow-y-auto pr-1 text-xs">
-              {data.deliveries.length === 0 ? (
-                <div className="text-[#667085]">No platform notification deliveries yet.</div>
-              ) : (
-                data.deliveries.map((d) => (
-                  <div
-                    key={String(d.id)}
-                    className="flex items-center justify-between gap-2 rounded border border-[#1a2029] bg-[#0e1218] px-3 py-2"
-                  >
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <IntegrationBadge status={String(d.status)} />
-                        <span className="font-mono-tech text-[11px] text-[#eceff4]">
-                          {String(d.org_name)} · {String(d.channel_type)}
-                        </span>
-                      </div>
-                      {Boolean(d.error_message) && (
-                        <div className="mt-1 text-[11px] text-[#e5a93c]">
-                          {String(d.error_message)}
-                        </div>
-                      )}
-                    </div>
-                    <span className="font-mono-tech text-[10px] text-[#667085]">
-                      {new Date(String(d.created_at)).toLocaleTimeString()}
-                    </span>
-                  </div>
-                ))
-              )}
+            <div className="max-h-72 overflow-x-auto overflow-y-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-[#1d2028] bg-[#111319] font-mono-tech text-[10px] uppercase text-[#6b7280]">
+                  <tr>
+                    <th className="px-4 py-2">Status</th>
+                    <th className="px-4 py-2">Organization &amp; Channel</th>
+                    <th className="px-4 py-2 text-right">Time</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#161820]">
+                  {data.deliveries.length === 0 ? (
+                    <tr>
+                      <td colSpan={3} className="px-4 py-5 text-center text-[#6b7280]">
+                        No platform notification deliveries yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    data.deliveries.map((d) => (
+                      <tr key={String(d.id)}>
+                        <td className="px-4 py-2.5 align-top">
+                          <IntegrationBadge status={String(d.status)} />
+                        </td>
+                        <td className="px-4 py-2.5">
+                          <div className="font-mono-tech text-[11px] text-[#f4f5f7]">
+                            {String(d.org_name)} · {String(d.channel_type)}
+                          </div>
+                          {Boolean(d.error_message) && (
+                            <div className="mt-0.5 text-[11px] text-[#fbbf24]">
+                              {String(d.error_message)}
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-4 py-2.5 text-right font-mono-tech text-[10px] text-[#6b7280] tabular-nums">
+                          {new Date(String(d.created_at)).toLocaleTimeString()}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
             </div>
           </div>
         </div>
 
         {/* Platform Audit Trail */}
-        <div className="rounded-xl border border-[#1d232d] bg-[#0b0d12] p-5">
-          <div className="mb-3 font-mono-tech text-xs uppercase tracking-wider text-[#eceff4]">
-            Platform Administrative Audit Logs ({data.auditLogs.length})
+        <div className="overflow-hidden rounded-lg border border-[#1d2028] bg-[#0b0c10]">
+          <div className="border-b border-[#1d2028] px-5 py-3.5 font-mono-tech text-xs font-semibold uppercase tracking-wider text-[#f4f5f7]">
+            Platform Administrative Audit Trail ({data.auditLogs.length})
           </div>
-          <div className="max-h-60 space-y-1.5 overflow-y-auto pr-1 font-mono-tech text-[11px]">
-            {data.auditLogs.slice(0, 50).map((log) => (
-              <div
-                key={String(log.id)}
-                className="flex flex-wrap items-center justify-between gap-2 rounded border border-[#161b23] bg-[#080a0e] px-3 py-2"
-              >
-                <span>
-                  <span className="text-[#e5484d]">[{String(log.scope).toUpperCase()}]</span>{' '}
-                  <span className="text-[#eceff4]">{String(log.action)}</span>{' '}
-                  <span className="text-[#667085]">→ {String(log.target_id ?? '')}</span>
-                </span>
-                <span className="text-[#98a2b3]">
-                  {String(log.actor_email ?? 'system')} ·{' '}
-                  {new Date(String(log.created_at)).toLocaleString()}
-                </span>
-              </div>
-            ))}
+          <div className="max-h-64 overflow-x-auto overflow-y-auto">
+            <table className="w-full min-w-[680px] text-left text-xs">
+              <thead className="border-b border-[#1d2028] bg-[#111319] font-mono-tech text-[10px] uppercase text-[#6b7280]">
+                <tr>
+                  <th className="px-4 py-2">Scope</th>
+                  <th className="px-4 py-2">Action</th>
+                  <th className="px-4 py-2">Target</th>
+                  <th className="px-4 py-2">Operator</th>
+                  <th className="px-4 py-2 text-right">Timestamp</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#161820]">
+                {data.auditLogs.slice(0, 60).map((log) => (
+                  <tr key={String(log.id)}>
+                    <td className="px-4 py-2 font-mono-tech text-[10px] uppercase text-[#ef4444]">
+                      {String(log.scope)}
+                    </td>
+                    <td className="px-4 py-2 font-mono-tech text-[11px] text-[#f4f5f7]">
+                      {String(log.action)}
+                    </td>
+                    <td className="px-4 py-2 font-mono-tech text-[11px] text-[#6b7280]">
+                      {String(log.target_id ?? '—')}
+                    </td>
+                    <td className="px-4 py-2 font-mono-tech text-[11px] text-[#a1a7b3]">
+                      {String(log.actor_email ?? 'system')}
+                    </td>
+                    <td className="px-4 py-2 text-right font-mono-tech text-[10px] text-[#6b7280] tabular-nums">
+                      {new Date(String(log.created_at)).toLocaleString()}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         </div>
       </main>

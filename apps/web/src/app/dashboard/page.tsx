@@ -6,15 +6,19 @@ import { useRouter } from 'next/navigation';
 import {
   Activity,
   BookOpen,
+  ChevronLeft,
+  ChevronRight,
   Cpu,
   Database,
   FileBarChart2,
+  History,
   LogOut,
+  Menu,
   Radar,
-  Radio,
   Server,
   ShieldAlert,
   Sliders,
+  X,
   Zap,
 } from 'lucide-react';
 import { ArchitectureFlow } from '@/components/ArchitectureFlow';
@@ -22,6 +26,7 @@ import { PostureMatrix } from '@/components/PostureMatrix';
 import { SecuraxCompactBrand } from '@/components/SecuraxLogo';
 import { DecisionBadge, SeverityBadge } from '@/components/StatusBadge';
 import { AnalystPanel } from '@/components/dashboard/AnalystPanel';
+import { AuditPanel } from '@/components/dashboard/AuditPanel';
 import { AutomationScannerPanel } from '@/components/dashboard/AutomationScannerPanel';
 import { GatewayPanel } from '@/components/dashboard/GatewayPanel';
 import { InfrastructurePanel } from '@/components/dashboard/InfrastructurePanel';
@@ -33,17 +38,20 @@ import { apiFetch, getApiBase, setStoredToken } from '@/lib/api';
 
 type TabKey =
   | 'overview'
-  | 'scanner'
-  | 'gateway'
   | 'analyst'
-  | 'protection'
+  | 'gateway'
+  | 'scanner'
   | 'telemetry'
+  | 'protection'
+  | 'reporting'
   | 'infrastructure'
-  | 'reporting';
+  | 'audit';
 
 export default function DashboardPage() {
   const router = useRouter();
   const [tab, setTab] = useState<TabKey>('overview');
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [data, setData] = useState<DashboardBundle | null>(null);
   const [loading, setLoading] = useState(true);
   const [probeBusy, setProbeBusy] = useState(false);
@@ -56,8 +64,9 @@ export default function DashboardPage() {
 
   function selectTab(next: TabKey) {
     setTab(next);
+    setMobileMenuOpen(false);
     if (typeof window !== 'undefined') {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      window.scrollTo({ top: 0 });
     }
   }
 
@@ -146,7 +155,7 @@ export default function DashboardPage() {
       });
     } catch {
       setStoredToken(null, false);
-      router.replace('/');
+      router.replace('/login?mode=login');
     } finally {
       setLoading(false);
     }
@@ -214,13 +223,13 @@ export default function DashboardPage() {
     await apiFetch('/api/v1/auth/logout', { method: 'POST', body: '{}' }).catch(() => undefined);
     setStoredToken(null, false);
     setStoredToken(null, true);
-    router.replace('/');
+    router.replace('/login?mode=login');
   }
 
   if (loading || !data) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#060709] font-mono-tech text-xs text-[#98a2b3]">
-        LOADING SECURAX™ AUTONOMOUS SECURITY CONTROL PLANE...
+      <div className="flex min-h-screen items-center justify-center bg-[#050507] font-mono-tech text-xs text-[#a1a7b3]">
+        Initializing SECURAX security control plane...
       </div>
     );
   }
@@ -230,275 +239,491 @@ export default function DashboardPage() {
   ).length;
   const enforcedGatewayCount = data.gatewayRequests.filter((r) => r.decision !== 'ALLOW').length;
 
-  const navItems: Array<{ key: TabKey; label: string; icon: React.ReactNode; count?: number }> = [
-    { key: 'overview', label: 'Command Overview', icon: <Activity className="h-3.5 w-3.5" /> },
+  const navGroups: Array<{
+    group: string;
+    items: Array<{ key: TabKey; label: string; icon: React.ReactNode; count?: number }>;
+  }> = [
     {
-      key: 'scanner',
-      label: '24/7 Scanner & Auto-Fix',
-      icon: <Radar className="h-3.5 w-3.5" />,
-      count: data.scans.length,
+      group: 'Monitor',
+      items: [
+        { key: 'overview', label: 'Security Overview', icon: <Activity className="h-4 w-4" /> },
+        {
+          key: 'analyst',
+          label: 'Incidents & Analyst',
+          icon: <Cpu className="h-4 w-4" />,
+          count: openIncidentsCount,
+        },
+        {
+          key: 'gateway',
+          label: 'Gateway & API Traffic',
+          icon: <Zap className="h-4 w-4" />,
+          count: data.gatewayRequests.length,
+        },
+      ],
     },
     {
-      key: 'gateway',
-      label: 'Inline Gateway',
-      icon: <Zap className="h-3.5 w-3.5" />,
-      count: data.gatewayRequests.length,
+      group: 'Detection & Telemetry',
+      items: [
+        {
+          key: 'scanner',
+          label: 'Scanner & Findings',
+          icon: <Radar className="h-4 w-4" />,
+          count: data.findings.length,
+        },
+        {
+          key: 'telemetry',
+          label: 'Telemetry & Infra',
+          icon: <Database className="h-4 w-4" />,
+          count: data.events.length,
+        },
+      ],
     },
     {
-      key: 'analyst',
-      label: 'AI Security Analyst',
-      icon: <Cpu className="h-3.5 w-3.5" />,
-      count: openIncidentsCount,
-    },
-    {
-      key: 'protection',
-      label: 'Policy & Protection',
-      icon: <Sliders className="h-3.5 w-3.5" />,
-      count: data.restrictions.length,
-    },
-    {
-      key: 'telemetry',
-      label: 'Telemetry & Detections',
-      icon: <Database className="h-3.5 w-3.5" />,
-      count: data.findings.length,
-    },
-    {
-      key: 'infrastructure',
-      label: 'Infra & API Keys',
-      icon: <Server className="h-3.5 w-3.5" />,
-    },
-    {
-      key: 'reporting',
-      label: 'Reports & Alerts',
-      icon: <FileBarChart2 className="h-3.5 w-3.5" />,
+      group: 'Governance',
+      items: [
+        {
+          key: 'protection',
+          label: 'Policies & Remediation',
+          icon: <Sliders className="h-4 w-4" />,
+          count: data.restrictions.length,
+        },
+        {
+          key: 'reporting',
+          label: 'Reports & Alerts',
+          icon: <FileBarChart2 className="h-4 w-4" />,
+        },
+        {
+          key: 'infrastructure',
+          label: 'Integrations & Config',
+          icon: <Server className="h-4 w-4" />,
+        },
+        {
+          key: 'audit',
+          label: 'Audit History',
+          icon: <History className="h-4 w-4" />,
+          count: data.auditLogs.length,
+        },
+      ],
     },
   ];
 
-  return (
-    <div className="min-h-screen bg-[#060709] text-[#eceff4]">
-      {/* Header */}
-      <header className="sticky top-0 z-30 border-b border-[#191f28] bg-[#060709]/95 backdrop-blur">
-        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-4 px-5 py-3.5">
-          <div className="flex items-center gap-4">
-            <SecuraxCompactBrand
-              subtitle={`${data.organization?.name ?? 'Tenant'} · MODE: ${data.organization?.operating_mode} · FAIL: ${data.organization?.fail_mode}`}
-            />
-            <span className="hidden items-center gap-1 rounded border border-[#1d232d] bg-[#0b0d12] px-2 py-1 font-mono-tech text-[10px] text-[#98a2b3] md:flex">
-              <Radio
-                className={`h-2.5 w-2.5 ${sseLive ? 'text-[#30a46c]' : 'text-[#667085]'}`}
-              />
-              {sseLive ? 'SSE LIVE' : 'SYNC'}
-            </span>
-          </div>
+  const activeLabel =
+    navGroups.flatMap((g) => g.items).find((item) => item.key === tab)?.label ??
+    'Security Overview';
 
-          <div className="flex items-center gap-2.5">
-            {data.organization?.emergency_shutdown === 1 && (
-              <span className="rounded border border-[#e5484d] bg-[#e5484d]/20 px-2.5 py-1 font-mono-tech text-[11px] font-semibold text-[#ff878a]">
-                EMERGENCY LOCKDOWN ACTIVE
-              </span>
+  const SidebarContent = ({ compact = false }: { compact?: boolean }) => (
+    <div className="flex h-full flex-col bg-[#08090c]">
+      <div
+        className={`flex border-b border-[#1d2028] ${
+          compact
+            ? 'flex-col items-center gap-2 px-2 py-3'
+            : 'h-14 items-center justify-between px-3.5'
+        }`}
+      >
+        <Link href="/" className={compact ? 'shrink-0' : 'min-w-0'}>
+          <SecuraxCompactBrand
+            collapsed={compact}
+            subtitle={data.organization?.name ?? 'Tenant Console'}
+          />
+        </Link>
+        <button
+          type="button"
+          onClick={() => setSidebarCollapsed((c) => !c)}
+          aria-label={compact ? 'Expand sidebar' : 'Collapse sidebar'}
+          className="hidden shrink-0 rounded border border-[#1d2028] bg-[#0b0c10] p-1 text-[#a1a7b3] hover:text-white lg:inline-flex"
+        >
+          {compact ? <ChevronRight className="h-3.5 w-3.5" /> : <ChevronLeft className="h-3.5 w-3.5" />}
+        </button>
+      </div>
+
+      <nav className="flex-1 space-y-5 overflow-y-auto px-2.5 py-4" aria-label="Console Navigation">
+        {navGroups.map((grp) => (
+          <div key={grp.group}>
+            {!compact && (
+              <div className="mb-1.5 px-2 font-mono-tech text-[10px] font-medium uppercase tracking-wider text-[#6b7280]">
+                {grp.group}
+              </div>
             )}
-            <Link
-              href="/docs"
-              className="flex items-center gap-1.5 rounded border border-[#232a36] bg-[#0d1016] px-2.5 py-1.5 text-xs text-[#98a2b3] hover:text-[#eceff4]"
-            >
-              <BookOpen className="h-3.5 w-3.5" />
-              Docs
-            </Link>
-            <div className="hidden rounded border border-[#1d232d] bg-[#0b0d12] px-2.5 py-1.5 font-mono-tech text-[11px] text-[#98a2b3] sm:block">
+            <div className="space-y-0.5">
+              {grp.items.map((item) => {
+                const active = tab === item.key;
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    title={compact ? item.label : undefined}
+                    onClick={() => selectTab(item.key)}
+                    className={`flex w-full items-center justify-between gap-2 rounded px-2.5 py-2 text-xs font-medium transition-colors ${
+                      active
+                        ? 'border-l-2 border-l-[#dc2626] bg-[#161214] text-[#f4f5f7]'
+                        : 'text-[#a1a7b3] hover:bg-[#111319] hover:text-[#f4f5f7]'
+                    }`}
+                  >
+                    <span className="flex min-w-0 items-center gap-2.5">
+                      <span className={active ? 'text-[#ef4444]' : 'text-[#6b7280]'}>
+                        {item.icon}
+                      </span>
+                      {!compact && <span className="truncate">{item.label}</span>}
+                    </span>
+                    {!compact && item.count !== undefined && item.count > 0 && (
+                      <span className="rounded bg-[#171a22] px-1.5 py-0.5 font-mono-tech text-[10px] text-[#d1d5db] tabular-nums">
+                        {item.count}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+      </nav>
+
+      <div className="border-t border-[#1d2028] p-3">
+        {!compact ? (
+          <div className="space-y-2 text-[11px]">
+            <div className="flex items-center justify-between font-mono-tech text-[#a1a7b3]">
+              <span>Mode</span>
+              <span className="text-[#f4f5f7]">{data.organization?.operating_mode}</span>
+            </div>
+            <div className="flex items-center justify-between font-mono-tech text-[#a1a7b3]">
+              <span>Fail Policy</span>
+              <span className="text-[#f4f5f7]">{data.organization?.fail_mode}</span>
+            </div>
+            <div className="truncate pt-1 font-mono-tech text-[10px] text-[#6b7280]">
               {data.user?.email} ({data.user?.role})
             </div>
+          </div>
+        ) : (
+          <div className="flex justify-center font-mono-tech text-[10px] text-[#6b7280]">
+            {data.organization?.operating_mode?.slice(0, 3)}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="flex min-h-screen bg-[#050507] text-[#f4f5f7]">
+      {/* Desktop Sidebar */}
+      <aside
+        className={`hidden shrink-0 border-r border-[#1d2028] lg:block ${
+          sidebarCollapsed ? 'w-16' : 'w-60'
+        }`}
+      >
+        <div className="sticky top-0 h-screen">
+          <SidebarContent compact={sidebarCollapsed} />
+        </div>
+      </aside>
+
+      {/* Mobile Drawer */}
+      {mobileMenuOpen && (
+        <div className="fixed inset-0 z-50 flex lg:hidden">
+          <div
+            className="fixed inset-0 bg-black/70"
+            onClick={() => setMobileMenuOpen(false)}
+          />
+          <div className="relative z-10 w-64 max-w-[85vw] border-r border-[#1d2028] bg-[#08090c]">
+            <div className="flex justify-end border-b border-[#1d2028] p-2">
+              <button
+                type="button"
+                aria-label="Close menu"
+                onClick={() => setMobileMenuOpen(false)}
+                className="rounded p-1.5 text-[#a1a7b3] hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="h-[calc(100vh-45px)]">
+              <SidebarContent />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Main Content */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-[#1d2028] bg-[#050507] px-4 sm:px-6">
+          <div className="flex min-w-0 items-center gap-3">
+            <button
+              type="button"
+              aria-label="Open console navigation"
+              onClick={() => setMobileMenuOpen(true)}
+              className="rounded border border-[#2c313d] bg-[#0b0c10] p-1.5 text-[#f4f5f7] lg:hidden"
+            >
+              <Menu className="h-4 w-4" />
+            </button>
+            <h1 className="truncate text-sm font-semibold text-[#f4f5f7]">{activeLabel}</h1>
+            <span className="hidden items-center gap-1.5 rounded border border-[#1d2028] bg-[#0b0c10] px-2 py-0.5 font-mono-tech text-[10px] text-[#a1a7b3] sm:inline-flex">
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  sseLive ? 'bg-[#22c55e]' : 'bg-[#6b7280]'
+                }`}
+              />
+              {sseLive ? 'SSE Live' : 'Polling'}
+            </span>
+            {data.organization?.emergency_shutdown === 1 && (
+              <span className="rounded border border-[#dc2626] bg-[#dc2626]/20 px-2 py-0.5 font-mono-tech text-[10px] font-semibold text-[#fca5a5]">
+                EMERGENCY LOCKDOWN
+              </span>
+            )}
+          </div>
+
+          <div className="flex shrink-0 items-center gap-2">
+            <Link
+              href="/docs"
+              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-[#1d2028] bg-[#0b0c10] px-2.5 py-1.5 text-xs text-[#a1a7b3] hover:text-white"
+            >
+              <BookOpen className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Docs</span>
+            </Link>
             <button
               onClick={logout}
-              className="flex items-center gap-1 rounded border border-[#232a36] bg-[#0d1016] px-2.5 py-1.5 text-xs text-[#98a2b3] hover:border-[#e5484d]/40 hover:text-[#eceff4]"
+              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-[#1d2028] bg-[#0b0c10] px-2.5 py-1.5 text-xs text-[#a1a7b3] hover:border-[#dc2626]/50 hover:text-white"
             >
               <LogOut className="h-3.5 w-3.5" />
-              Exit
+              <span className="hidden sm:inline">Sign Out</span>
             </button>
           </div>
-        </div>
+        </header>
 
-        {/* Navigation Tabs */}
-        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center gap-1.5 px-4 pb-3 sm:px-5">
-          {navItems.map((item) => (
-            <button
-              key={item.key}
-              onClick={() => selectTab(item.key)}
-              className={`flex shrink-0 items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition ${
-                tab === item.key
-                  ? 'border-[#e5484d]/50 bg-[#141013] text-[#eceff4]'
-                  : 'border-transparent text-[#98a2b3] hover:bg-[#0e1218] hover:text-[#eceff4]'
-              }`}
-            >
-              {item.icon}
-              <span>{item.label}</span>
-              {item.count !== undefined && item.count > 0 && (
-                <span className="rounded bg-[#1a2029] px-1.5 py-0.5 font-mono-tech text-[10px] text-[#d0d7e2]">
-                  {item.count}
+        <main className="mx-auto w-full max-w-[1380px] flex-1 space-y-6 px-4 py-6 sm:px-6">
+          {initialKeyBanner && (
+            <div className="rounded-lg border border-[#22c55e]/50 bg-[#08130c] p-4 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-mono-tech font-semibold uppercase text-[#4ade80]">
+                  Central Organization API Credential Provisioned (Save Now)
                 </span>
-              )}
-            </button>
-          ))}
-        </div>
-      </header>
-
-      <main className="mx-auto max-w-[1440px] space-y-6 px-4 py-6 sm:px-5">
-        {initialKeyBanner && (
-          <div className="rounded-xl border border-[#30a46c]/50 bg-[#0d1612] p-4 text-xs">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-mono-tech font-semibold uppercase text-[#46c989]">
-                Central Organization API Credential Provisioned (Save Now)
-              </span>
-              <button
-                onClick={() => setInitialKeyBanner(null)}
-                className="text-[#98a2b3] hover:text-[#eceff4]"
-              >
-                Dismiss
-              </button>
-            </div>
-            <div className="mt-2 grid grid-cols-1 gap-2 font-mono-tech text-[11px] text-[#eceff4] md:grid-cols-2">
-              <div className="min-w-0 break-all">X-Aegis-Key: {initialKeyBanner.apiKey}</div>
-              <div className="min-w-0 break-all">
-                HMAC Signing Secret: {initialKeyBanner.signingSecret}
+                <button
+                  onClick={() => setInitialKeyBanner(null)}
+                  className="text-[#a1a7b3] hover:text-white"
+                >
+                  Dismiss
+                </button>
               </div>
-            </div>
-          </div>
-        )}
-
-        {tab === 'overview' && (
-          <div className="space-y-6">
-            {/* Top Action Bar */}
-            <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#1d232d] bg-[#0b0d12] p-4">
-              <div>
-                <div className="font-mono-tech text-[11px] uppercase tracking-[0.14em] text-[#667085]">
-                  LIVE SECURITY TELEMETRY & VERIFICATION
+              <div className="mt-2 grid grid-cols-1 gap-2 font-mono-tech text-[11px] text-[#f4f5f7] md:grid-cols-2">
+                <div className="min-w-0 break-all">X-Aegis-Key: {initialKeyBanner.apiKey}</div>
+                <div className="min-w-0 break-all">
+                  HMAC Signing Secret: {initialKeyBanner.signingSecret}
                 </div>
-                <p className="mt-1 text-xs text-[#98a2b3]">
-                  All figures reflect real gateway traffic and telemetry ingested for{' '}
-                  <strong className="text-[#eceff4]">{data.organization?.name}</strong>.
-                </p>
               </div>
-              <button
-                disabled={probeBusy}
-                onClick={runVerificationProbe}
-                className="flex items-center gap-2 rounded-lg border border-[#e5484d]/55 bg-[#e5484d]/15 px-4 py-2 text-xs font-medium text-[#eceff4] hover:bg-[#e5484d]/25 disabled:opacity-50"
-              >
-                <ShieldAlert className="h-3.5 w-3.5 text-[#e5484d]" />
-                {probeBusy
-                  ? 'Executing Real Attack & Telemetry Probe...'
-                  : 'Run Live Multi-Vector Security Probe'}
-              </button>
             </div>
+          )}
 
-            {/* Live Topology Diagram */}
-            <ArchitectureFlow
-              stats={{
-                gatewayTotal: data.gatewayRequests.length,
-                gatewayEnforced: enforcedGatewayCount,
-                telemetryEvents: data.events.length,
-                openIncidents: openIncidentsCount,
-                activeRestrictions: data.restrictions.length,
-                operatingMode: data.organization?.operating_mode ?? 'ASSIST',
-                overallScore: data.scores.current.overallScore,
-                scansCompleted: data.scans.length,
-                monitor24x7: data.automationSettings?.monitor24x7Enabled ?? true,
-              }}
-            />
-
-            {/* 7-Domain Posture Matrix + Attribution Ledger */}
-            <PostureMatrix
-              scores={data.scores.current}
-              history={data.scores.history}
-              changes={data.scores.changes}
-            />
-
-            {/* Live Summary Split: Gateway Decisions + Recent Incidents */}
-            <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-              <div className="rounded-xl border border-[#1d232d] bg-[#0b0d12] p-5">
-                <div className="mb-3 flex items-center justify-between">
-                  <span className="font-mono-tech text-xs uppercase tracking-wider text-[#eceff4]">
-                    Recent Gateway Decisions
-                  </span>
-                  <button
-                    onClick={() => selectTab('gateway')}
-                    className="text-xs text-[#98a2b3] hover:text-[#eceff4]"
+          {tab === 'overview' && (
+            <div className="space-y-6">
+              {/* KPI Strip */}
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+                <div className="rounded-lg border border-[#1d2028] bg-[#0b0c10] p-4">
+                  <div className="font-mono-tech text-[10px] uppercase text-[#6b7280]">
+                    Posture Score
+                  </div>
+                  <div className="mt-1 font-mono-tech text-2xl font-semibold text-[#f4f5f7] tabular-nums">
+                    {data.scores.current.overallScore}
+                    <span className="text-xs font-normal text-[#6b7280]">/100</span>
+                  </div>
+                </div>
+                <div className="rounded-lg border border-[#1d2028] bg-[#0b0c10] p-4">
+                  <div className="font-mono-tech text-[10px] uppercase text-[#6b7280]">
+                    Gateway Traffic
+                  </div>
+                  <div className="mt-1 font-mono-tech text-2xl font-semibold text-[#f4f5f7] tabular-nums">
+                    {data.gatewayRequests.length}
+                  </div>
+                  <div className="font-mono-tech text-[10px] text-[#a1a7b3] tabular-nums">
+                    {enforcedGatewayCount} enforced
+                  </div>
+                </div>
+                <div className="rounded-lg border border-[#1d2028] bg-[#0b0c10] p-4">
+                  <div className="font-mono-tech text-[10px] uppercase text-[#6b7280]">
+                    Open Incidents
+                  </div>
+                  <div
+                    className={`mt-1 font-mono-tech text-2xl font-semibold tabular-nums ${
+                      openIncidentsCount > 0 ? 'text-[#f87171]' : 'text-[#4ade80]'
+                    }`}
                   >
-                    Open Gateway →
-                  </button>
+                    {openIncidentsCount}
+                  </div>
+                  <div className="font-mono-tech text-[10px] text-[#a1a7b3] tabular-nums">
+                    {data.findings.length} findings
+                  </div>
                 </div>
-                <div className="space-y-2">
-                  {data.gatewayRequests.length === 0 ? (
-                    <div className="text-xs text-[#667085]">
-                      No requests inspected yet. Run the live probe or point traffic to{' '}
-                      <code className="font-mono-tech">/gateway/{data.projects[0]?.slug}/*</code>.
-                    </div>
-                  ) : (
-                    data.gatewayRequests.slice(0, 6).map((r) => (
-                      <div
-                        key={String(r.id)}
-                        className="flex items-center justify-between gap-2 rounded-lg border border-[#1a2029] bg-[#0e1218] px-3 py-2 text-xs"
-                      >
-                        <div className="flex min-w-0 items-center gap-2">
-                          <DecisionBadge decision={String(r.decision)} />
-                          <span className="truncate font-mono-tech text-[11px] text-[#eceff4]">
-                            {String(r.method)} {String(r.path)}
-                          </span>
-                        </div>
-                        <span className="shrink-0 font-mono-tech text-[10px] text-[#667085]">
-                          {String(r.source_ip)}
-                        </span>
-                      </div>
-                    ))
-                  )}
+                <div className="rounded-lg border border-[#1d2028] bg-[#0b0c10] p-4">
+                  <div className="font-mono-tech text-[10px] uppercase text-[#6b7280]">
+                    Active Controls
+                  </div>
+                  <div className="mt-1 font-mono-tech text-2xl font-semibold text-[#f4f5f7] tabular-nums">
+                    {data.restrictions.length}
+                  </div>
+                  <div className="font-mono-tech text-[10px] text-[#a1a7b3] tabular-nums">
+                    {data.policies.filter((p) => p.enabled).length} policies enabled
+                  </div>
+                </div>
+                <div className="col-span-2 rounded-lg border border-[#1d2028] bg-[#0b0c10] p-4 sm:col-span-1">
+                  <div className="font-mono-tech text-[10px] uppercase text-[#6b7280]">
+                    24/7 Automation
+                  </div>
+                  <div
+                    className={`mt-1 font-mono-tech text-lg font-semibold ${
+                      data.automationSettings?.monitor24x7Enabled
+                        ? 'text-[#4ade80]'
+                        : 'text-[#a1a7b3]'
+                    }`}
+                  >
+                    {data.automationSettings?.monitor24x7Enabled ? 'Armed' : 'Paused'}
+                  </div>
+                  <div className="font-mono-tech text-[10px] text-[#a1a7b3] tabular-nums">
+                    {data.scans.length} scan(s) completed
+                  </div>
                 </div>
               </div>
 
-              <div className="rounded-xl border border-[#1d232d] bg-[#0b0d12] p-5">
-                <div className="mb-3 flex items-center justify-between">
-                  <span className="font-mono-tech text-xs uppercase tracking-wider text-[#eceff4]">
-                    Active AI Analyst Incidents
-                  </span>
-                  <button
-                    onClick={() => selectTab('analyst')}
-                    className="text-xs text-[#98a2b3] hover:text-[#eceff4]"
-                  >
-                    Investigate →
-                  </button>
+              {/* Action Bar */}
+              <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-[#1d2028] bg-[#0b0c10] p-4">
+                <div>
+                  <div className="text-xs font-semibold text-[#f4f5f7]">
+                    Pipeline Verification Probe
+                  </div>
+                  <p className="mt-0.5 text-xs text-[#a1a7b3]">
+                    Sends controlled test signals through{' '}
+                    <code className="font-mono-tech text-[#f4f5f7]">/api/v1/gateway/inspect</code>{' '}
+                    and{' '}
+                    <code className="font-mono-tech text-[#f4f5f7]">/api/v1/telemetry/ingest</code>{' '}
+                    to verify live detection, correlation, and posture scoring for{' '}
+                    <strong className="text-[#f4f5f7]">{data.organization?.name}</strong>.
+                  </p>
                 </div>
-                <div className="space-y-2">
-                  {data.incidents.length === 0 ? (
-                    <div className="text-xs text-[#667085]">
-                      No security incidents open. Posture is clean at 100/100.
-                    </div>
-                  ) : (
-                    data.incidents.slice(0, 6).map((inc) => (
-                      <div
-                        key={inc.id}
-                        className="flex items-center justify-between gap-2 rounded-lg border border-[#1a2029] bg-[#0e1218] px-3 py-2 text-xs"
-                      >
-                        <div className="flex min-w-0 items-center gap-2">
-                          <SeverityBadge severity={inc.severity} />
-                          <span className="truncate text-[#eceff4]">{inc.title}</span>
-                        </div>
-                        <span className="shrink-0 font-mono-tech text-[10px] uppercase text-[#98a2b3]">
-                          {inc.status}
-                        </span>
-                      </div>
-                    ))
-                  )}
+                <button
+                  disabled={probeBusy}
+                  onClick={runVerificationProbe}
+                  className="inline-flex items-center gap-2 rounded border border-[#dc2626] bg-[#dc2626] px-4 py-2 text-xs font-medium text-white hover:bg-[#b91c1c] disabled:opacity-50"
+                >
+                  <ShieldAlert className="h-3.5 w-3.5" />
+                  {probeBusy ? 'Executing Probe...' : 'Run Security Probe'}
+                </button>
+              </div>
+
+              <PostureMatrix
+                scores={data.scores.current}
+                history={data.scores.history}
+                changes={data.scores.changes}
+              />
+
+              <ArchitectureFlow
+                stats={{
+                  gatewayTotal: data.gatewayRequests.length,
+                  gatewayEnforced: enforcedGatewayCount,
+                  telemetryEvents: data.events.length,
+                  openIncidents: openIncidentsCount,
+                  activeRestrictions: data.restrictions.length,
+                  operatingMode: data.organization?.operating_mode ?? 'ASSIST',
+                  overallScore: data.scores.current.overallScore,
+                  scansCompleted: data.scans.length,
+                  monitor24x7: data.automationSettings?.monitor24x7Enabled ?? true,
+                }}
+              />
+
+              {/* Compact Summary Tables */}
+              <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+                <div className="overflow-hidden rounded-lg border border-[#1d2028] bg-[#0b0c10]">
+                  <div className="flex items-center justify-between border-b border-[#1d2028] px-4 py-3">
+                    <span className="font-mono-tech text-xs font-semibold uppercase tracking-wider text-[#f4f5f7]">
+                      Recent Gateway Decisions
+                    </span>
+                    <button
+                      onClick={() => selectTab('gateway')}
+                      className="text-xs text-[#a1a7b3] hover:text-white"
+                    >
+                      View all →
+                    </button>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <tbody className="divide-y divide-[#161820]">
+                        {data.gatewayRequests.length === 0 ? (
+                          <tr>
+                            <td className="px-4 py-5 text-[#6b7280]">
+                              No requests inspected yet. Point traffic to{' '}
+                              <code className="font-mono-tech">
+                                /gateway/{data.projects[0]?.slug}/*
+                              </code>{' '}
+                              or run the verification probe.
+                            </td>
+                          </tr>
+                        ) : (
+                          data.gatewayRequests.slice(0, 6).map((r) => (
+                            <tr key={String(r.id)} className="hover:bg-[#111319]/60">
+                              <td className="px-4 py-2.5">
+                                <DecisionBadge decision={String(r.decision)} />
+                              </td>
+                              <td className="max-w-[240px] truncate px-3 py-2.5 font-mono-tech text-[11px] text-[#f4f5f7]">
+                                {String(r.method)} {String(r.path)}
+                              </td>
+                              <td className="px-4 py-2.5 text-right font-mono-tech text-[10px] text-[#6b7280] tabular-nums">
+                                {String(r.source_ip)}
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                <div className="overflow-hidden rounded-lg border border-[#1d2028] bg-[#0b0c10]">
+                  <div className="flex items-center justify-between border-b border-[#1d2028] px-4 py-3">
+                    <span className="font-mono-tech text-xs font-semibold uppercase tracking-wider text-[#f4f5f7]">
+                      Active AI Analyst Incidents
+                    </span>
+                    <button
+                      onClick={() => selectTab('analyst')}
+                      className="text-xs text-[#a1a7b3] hover:text-white"
+                    >
+                      Investigate →
+                    </button>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <tbody className="divide-y divide-[#161820]">
+                        {data.incidents.length === 0 ? (
+                          <tr>
+                            <td className="px-4 py-5 text-[#6b7280]">
+                              No security incidents open. Posture is baseline 100/100.
+                            </td>
+                          </tr>
+                        ) : (
+                          data.incidents.slice(0, 6).map((inc) => (
+                            <tr key={inc.id} className="hover:bg-[#111319]/60">
+                              <td className="px-4 py-2.5">
+                                <SeverityBadge severity={inc.severity} />
+                              </td>
+                              <td className="max-w-[260px] truncate px-3 py-2.5 text-[#f4f5f7]">
+                                {inc.title}
+                              </td>
+                              <td className="px-4 py-2.5 text-right font-mono-tech text-[10px] uppercase text-[#a1a7b3]">
+                                {inc.status}
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
               </div>
             </div>
-          </div>
-        )}
+          )}
 
-        {tab === 'scanner' && <AutomationScannerPanel data={data} onRefresh={loadAll} />}
-        {tab === 'gateway' && <GatewayPanel data={data} onRefresh={loadAll} />}
-        {tab === 'analyst' && <AnalystPanel data={data} onRefresh={loadAll} />}
-        {tab === 'protection' && <ProtectionPanel data={data} onRefresh={loadAll} />}
-        {tab === 'telemetry' && <TelemetryPanel data={data} onRefresh={loadAll} />}
-        {tab === 'infrastructure' && <InfrastructurePanel data={data} onRefresh={loadAll} />}
-        {tab === 'reporting' && <ReportingPanel data={data} onRefresh={loadAll} />}
-      </main>
+          {tab === 'analyst' && <AnalystPanel data={data} onRefresh={loadAll} />}
+          {tab === 'gateway' && <GatewayPanel data={data} onRefresh={loadAll} />}
+          {tab === 'scanner' && <AutomationScannerPanel data={data} onRefresh={loadAll} />}
+          {tab === 'telemetry' && <TelemetryPanel data={data} onRefresh={loadAll} />}
+          {tab === 'protection' && <ProtectionPanel data={data} onRefresh={loadAll} />}
+          {tab === 'reporting' && <ReportingPanel data={data} onRefresh={loadAll} />}
+          {tab === 'infrastructure' && <InfrastructurePanel data={data} onRefresh={loadAll} />}
+          {tab === 'audit' && <AuditPanel data={data} />}
+        </main>
+      </div>
     </div>
   );
 }

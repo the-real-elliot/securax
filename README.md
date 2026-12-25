@@ -70,8 +70,9 @@ npm run dev
 
 ## Verification, Security Reports & Automated Tests
 
+- **Pre-AI-Key Baseline & Full E2E Report**: [BEFORE_AI_API_KEY_SECURITY_REPORT.md](file:///c:/Users/Rexzi/Downloads/project%20new/docs/BEFORE_AI_API_KEY_SECURITY_REPORT.md)
 - **Threat Detection Engine & Accuracy Benchmark (`100%` Precision / `100%` Recall on Controlled Corpus)**: [DETECTION_ENGINE_BENCHMARK.md](file:///c:/Users/Rexzi/Downloads/project%20new/docs/DETECTION_ENGINE_BENCHMARK.md)
-- **Hardened Inline Security Gateway & Limitations**: [GATEWAY_HARDENING_REPORT.md](file:///c:/Users/Rexzi/Downloads/project%20new/docs/GATEWAY_HARDENING_REPORT.md)
+- **Hardened Inline Security Gateway (Redis, DNS-Pinned SSRF, Key Rotation & Hash Chain Audit)**: [GATEWAY_HARDENING_REPORT.md](file:///c:/Users/Rexzi/Downloads/project%20new/docs/GATEWAY_HARDENING_REPORT.md)
 - **SECURAX Self-Security Penetration Test & Retest Report (`0` Supply-Chain Vulnerabilities)**: [SELF_PENTEST_REPORT.md](file:///c:/Users/Rexzi/Downloads/project%20new/docs/SELF_PENTEST_REPORT.md)
 
 ```bash

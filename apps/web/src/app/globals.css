@@ -1,26 +1,32 @@
 @import "tailwindcss";
 
 :root {
-  --bg-canvas: #060709;
-  --bg-surface: #0b0d12;
-  --bg-elevated: #11151c;
-  --bg-hover: #171c25;
-  --border-subtle: #1d232d;
-  --border-strong: #2b3341;
-  --text-primary: #eceff4;
-  --text-secondary: #98a2b3;
-  --text-muted: #667085;
-  --accent-red: #e5484d;
-  --accent-red-soft: rgba(229, 72, 77, 0.14);
-  --accent-red-border: rgba(229, 72, 77, 0.45);
-  --accent-green: #30a46c;
-  --accent-green-soft: rgba(48, 164, 108, 0.12);
-  --accent-amber: #e5a93c;
-  --accent-amber-soft: rgba(229, 169, 60, 0.12);
+  --bg-canvas: #050507;
+  --bg-surface: #0b0c10;
+  --bg-elevated: #111319;
+  --bg-hover: #171a22;
+  --border-subtle: #1d2028;
+  --border-strong: #2c313d;
+  --text-primary: #f4f5f7;
+  --text-secondary: #a1a7b3;
+  --text-muted: #6b7280;
+  --accent-red: #dc2626;
+  --accent-red-hover: #b91c1c;
+  --accent-red-text: #ef4444;
+  --accent-red-soft: rgba(220, 38, 38, 0.12);
+  --accent-red-border: rgba(220, 38, 38, 0.42);
+  --accent-green: #22c55e;
+  --accent-green-soft: rgba(34, 197, 94, 0.1);
+  --accent-amber: #d97706;
+  --accent-amber-soft: rgba(217, 119, 6, 0.12);
 }
 
 * {
   box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
 }
 
 html,
@@ -29,47 +35,50 @@ body {
   color: var(--text-primary);
   margin: 0;
   padding: 0;
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-family: var(--font-inter), -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overflow-x: clip;
 }
 
 .font-mono-tech {
-  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
-/* Subtle technical grid background */
-.aegis-grid-bg {
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Restrained architectural grid for structural hero / console header backdrop */
+.securax-grid-surface {
   background-image:
-    linear-gradient(to right, rgba(255, 255, 255, 0.024) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.024) 1px, transparent 1px);
-  background-size: 36px 36px;
+    linear-gradient(to right, rgba(255, 255, 255, 0.025) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
+  background-size: 48px 48px;
 }
 
-/* Custom thin dark scrollbars */
+/* Accessible focus outlines */
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid rgba(220, 38, 38, 0.75);
+  outline-offset: 2px;
+}
+
+/* Crisp technical scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: #080a0e;
+  background: #07080b;
 }
 ::-webkit-scrollbar-thumb {
-  background: #232a35;
+  background: #232732;
   border-radius: 3px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #333c4b;
-}
-
-@keyframes pulseLine {
-  0%, 100% {
-    opacity: 0.35;
-  }
-  50% {
-    opacity: 0.9;
-  }
-}
-
-.animate-pulse-subtle {
-  animation: pulseLine 2.8s ease-in-out infinite;
+  background: #343a49;
 }

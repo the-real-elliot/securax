@@ -43,6 +43,7 @@ export interface AegisConfig {
   nodeEnv: string;
   databaseUrl: string | null;
   pgDataDir: string;
+  redisUrl: string | null;
   masterSecret: string;
   jwtSecret: string;
   gatewaySigningSecret: string;
@@ -98,11 +99,13 @@ export function loadConfig(overrides: Partial<AegisConfig> = {}): AegisConfig {
       .map((s) => s.trim())
       .filter(Boolean)
   );
-  const nodeEnv = process.env.NODE_ENV ?? 'development';
+  const effectiveNodeEnv = overrides.nodeEnv ?? process.env.NODE_ENV ?? 'development';
+  const nodeEnv = effectiveNodeEnv;
+  const isTestEnv = effectiveNodeEnv === 'test';
 
   const platformOwnerPassword = process.env.AEGIS_PLATFORM_OWNER_PASSWORD ?? 'admin123';
   if (
-    nodeEnv === 'production' &&
+    effectiveNodeEnv === 'production' &&
     overrides.platformOwnerPassword === undefined &&
     (platformOwnerPassword === 'admin123' || platformOwnerPassword.length < 12)
   ) {
@@ -114,9 +117,10 @@ export function loadConfig(overrides: Partial<AegisConfig> = {}): AegisConfig {
   const base: AegisConfig = {
     port: Number(process.env.PORT ?? 4000),
     host: process.env.HOST ?? '0.0.0.0',
-    nodeEnv,
+    nodeEnv: effectiveNodeEnv,
     databaseUrl: process.env.DATABASE_URL?.trim() || null,
     pgDataDir: process.env.AEGIS_PG_DATA_DIR?.trim() || resolve(process.cwd(), 'data/pgdata'),
+    redisUrl: process.env.REDIS_URL?.trim() || null,
     masterSecret: requireOrEphemeralSecret('AEGIS_MASTER_SECRET'),
     jwtSecret: requireOrEphemeralSecret('AEGIS_JWT_SECRET'),
     gatewaySigningSecret: requireOrEphemeralSecret('AEGIS_GATEWAY_SIGNING_SECRET'),
@@ -130,17 +134,28 @@ export function loadConfig(overrides: Partial<AegisConfig> = {}): AegisConfig {
       nodeEnv !== 'production',
     platformOwnerEmail: process.env.AEGIS_PLATFORM_OWNER_EMAIL ?? 'admin@securax.io',
     platformOwnerPassword,
-    geminiApiKey: process.env.GEMINI_API_KEY?.trim() || null,
-    aiEnvKeys: {
-      openai: process.env.OPENAI_API_KEY?.trim() || null,
-      anthropic: process.env.ANTHROPIC_API_KEY?.trim() || null,
-      gemini: process.env.GEMINI_API_KEY?.trim() || null,
-      groq: process.env.GROQ_API_KEY?.trim() || null,
-      openrouter: process.env.OPENROUTER_API_KEY?.trim() || null,
-      deepseek: process.env.DEEPSEEK_API_KEY?.trim() || null,
-      xai: process.env.XAI_API_KEY?.trim() || null,
-      mistral: process.env.MISTRAL_API_KEY?.trim() || null,
-    },
+    geminiApiKey: isTestEnv ? null : process.env.GEMINI_API_KEY?.trim() || null,
+    aiEnvKeys: isTestEnv
+      ? {
+          openai: null,
+          anthropic: null,
+          gemini: null,
+          groq: null,
+          openrouter: null,
+          deepseek: null,
+          xai: null,
+          mistral: null,
+        }
+      : {
+          openai: process.env.OPENAI_API_KEY?.trim() || null,
+          anthropic: process.env.ANTHROPIC_API_KEY?.trim() || null,
+          gemini: process.env.GEMINI_API_KEY?.trim() || null,
+          groq: process.env.GROQ_API_KEY?.trim() || null,
+          openrouter: process.env.OPENROUTER_API_KEY?.trim() || null,
+          deepseek: process.env.DEEPSEEK_API_KEY?.trim() || null,
+          xai: process.env.XAI_API_KEY?.trim() || null,
+          mistral: process.env.MISTRAL_API_KEY?.trim() || null,
+        },
     integrations: {
       googleSheetsClientEmail: process.env.GOOGLE_SHEETS_CLIENT_EMAIL?.trim() || null,
       googleSheetsPrivateKey: process.env.GOOGLE_SHEETS_PRIVATE_KEY?.trim() || null,

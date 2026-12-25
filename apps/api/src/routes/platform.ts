@@ -165,6 +165,11 @@ export function registerPlatformRoutes(app: FastifyInstance, services: AegisServ
     return { logs: await audit.listPlatform(200) };
   });
 
+  app.get('/api/v1/platform/audit-logs/verify', async (req) => {
+    await auth.requirePlatformOwner(req);
+    return audit.verifyChain(null);
+  });
+
   // --- PLATFORM-WIDE AI PROVIDER API KEYS (BYOK: OpenAI, Claude, Gemini, Groq, Custom) ---
   app.get('/api/v1/platform/ai-providers', async (req) => {
     await auth.requirePlatformOwner(req);

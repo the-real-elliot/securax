@@ -390,6 +390,8 @@ CREATE TABLE IF NOT EXISTS audit_logs (
   target_id TEXT,
   metadata_json TEXT NOT NULL DEFAULT '{}',
   source_ip TEXT,
+  prev_hash TEXT,
+  entry_hash TEXT,
   created_at TIMESTAMPTZ NOT NULL,
   PRIMARY KEY (id, created_at)
 );

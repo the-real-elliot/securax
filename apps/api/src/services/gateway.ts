@@ -10,7 +10,7 @@ import type { AegisConfig } from '../config.js';
 import type { AegisDatabase } from '../db/database.js';
 import { generateId, hmacSha256Hex } from '../lib/crypto.js';
 import { securityEventBus } from '../lib/events-bus.js';
-import { validateOutboundUrl } from '../lib/ssrf.js';
+import { validateOutboundUrl, ssrfSafeFetch } from '../lib/ssrf.js';
 import type { CentralAiSecurityAnalyst } from './analyst.js';
 import { DetectionEngine, redactSecrets } from './detection.js';
 import type { PolicyAndProtectionService } from './policy.js';
@@ -686,13 +686,22 @@ export class SecurityGatewayService {
     }
 
     try {
-      const upstreamRes = await fetch(upstreamFullUrl, {
-        method: params.req.method,
-        headers: forwardHeaders,
-        body: bodyPayload,
-        redirect: 'manual',
-        signal: AbortSignal.timeout(8000),
-      });
+      const upstreamRes = await ssrfSafeFetch(
+        upstreamFullUrl,
+        {
+          method: params.req.method,
+          headers: forwardHeaders,
+          body: bodyPayload,
+          signal: AbortSignal.timeout(8000),
+        },
+        {
+          allowLocalLoopback: this.config.allowLocalUpstreams,
+          forbiddenLocalPorts: [this.config.port],
+          passThroughRedirects: true,
+          timeoutMs: 8000,
+          maxResponseBytes: MAX_RESPONSE_INSPECT_BYTES,
+        }
+      );
 
       const rawText = (await upstreamRes.text()).slice(0, MAX_RESPONSE_INSPECT_BYTES);
       let finalBody = rawText;
