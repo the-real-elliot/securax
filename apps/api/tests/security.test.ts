@@ -704,5 +704,30 @@ describe('AEGIS Central Security Infrastructure API & Gateway', () => {
     });
     expect(logoutRes.statusCode).toBe(200);
     expect(String(logoutRes.headers['set-cookie'] ?? '')).toContain('aegis_session=');
+
+    // 4. Platform owner bootstrap uses simplified defaults and migrates legacy default account
+    expect(services.config.platformOwnerEmail).toBe('admin@securax.io');
+    expect(services.config.platformOwnerPassword).toBe('admin123');
+    services.db
+      .prepare(
+        `UPDATE users SET email = 'platform-admin@aegis.local' WHERE email = 'admin@securax.io' AND role = 'platform_owner'`
+      )
+      .run();
+    services.auth.seedPlatformOwnerIfMissing();
+
+    const oldAdminLogin = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/login',
+      payload: { email: 'platform-admin@aegis.local', password: 'AegisPlatformOwner!2026' },
+    });
+    expect(oldAdminLogin.statusCode).toBe(401);
+
+    const newAdminLogin = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/login',
+      payload: { email: 'admin@securax.io', password: 'admin123' },
+    });
+    expect(newAdminLogin.statusCode).toBe(200);
+    expect(newAdminLogin.json().user.role).toBe('platform_owner');
   });
 });

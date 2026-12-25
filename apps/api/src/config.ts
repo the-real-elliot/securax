@@ -92,8 +92,8 @@ export function loadConfig(overrides: Partial<AegisConfig> = {}): AegisConfig {
     allowLocalUpstreams:
       process.env.AEGIS_ALLOW_LOCAL_UPSTREAMS === 'true' ||
       process.env.NODE_ENV !== 'production',
-    platformOwnerEmail: process.env.AEGIS_PLATFORM_OWNER_EMAIL ?? 'platform-admin@aegis.local',
-    platformOwnerPassword: process.env.AEGIS_PLATFORM_OWNER_PASSWORD ?? 'AegisPlatformOwner!2026',
+    platformOwnerEmail: process.env.AEGIS_PLATFORM_OWNER_EMAIL ?? 'admin@securax.io',
+    platformOwnerPassword: process.env.AEGIS_PLATFORM_OWNER_PASSWORD ?? 'admin123',
     geminiApiKey: process.env.GEMINI_API_KEY?.trim() || null,
     integrations: {
       googleSheetsClientEmail: process.env.GOOGLE_SHEETS_CLIENT_EMAIL?.trim() || null,

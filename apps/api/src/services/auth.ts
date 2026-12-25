@@ -38,10 +38,43 @@ export class AuthService {
   ) {}
 
   seedPlatformOwnerIfMissing(): void {
-    const existing = this.db
-      .prepare(`SELECT id FROM users WHERE email = ?`)
-      .get(this.config.platformOwnerEmail.toLowerCase()) as { id: string } | undefined;
-    if (existing) return;
+    const targetEmail = this.config.platformOwnerEmail.trim().toLowerCase();
+    const targetHash = hashPassword(this.config.platformOwnerPassword);
+
+    const byTarget = this.db
+      .prepare(`SELECT id, role FROM users WHERE email = ?`)
+      .get(targetEmail) as { id: string; role: string } | undefined;
+
+    if (byTarget && byTarget.role === 'platform_owner') {
+      this.db
+        .prepare(`UPDATE users SET password_hash = ?, status = 'active' WHERE id = ?`)
+        .run(targetHash, byTarget.id);
+      if (targetEmail !== 'platform-admin@aegis.local') {
+        this.db
+          .prepare(
+            `DELETE FROM users WHERE email = 'platform-admin@aegis.local' AND role = 'platform_owner'`
+          )
+          .run();
+      }
+      return;
+    }
+
+    if (byTarget) return;
+
+    const legacyOwner = this.db
+      .prepare(
+        `SELECT id FROM users WHERE email = 'platform-admin@aegis.local' AND role = 'platform_owner'`
+      )
+      .get() as { id: string } | undefined;
+
+    if (legacyOwner) {
+      this.db
+        .prepare(
+          `UPDATE users SET email = ?, name = ?, password_hash = ?, status = 'active' WHERE id = ?`
+        )
+        .run(targetEmail, 'SECURAX Platform Owner', targetHash, legacyOwner.id);
+      return;
+    }
 
     const now = new Date().toISOString();
     this.db
@@ -49,13 +82,7 @@ export class AuthService {
         `INSERT INTO users (id, org_id, email, name, password_hash, role, status, created_at)
          VALUES (?, NULL, ?, ?, ?, 'platform_owner', 'active', ?)`
       )
-      .run(
-        generateId('usr'),
-        this.config.platformOwnerEmail.toLowerCase(),
-        'AEGIS Platform Owner',
-        hashPassword(this.config.platformOwnerPassword),
-        now
-      );
+      .run(generateId('usr'), targetEmail, 'SECURAX Platform Owner', targetHash, now);
   }
 
   registerOrganization(params: {

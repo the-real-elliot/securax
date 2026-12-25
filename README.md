@@ -53,7 +53,7 @@ On first run, the launcher automatically copies `.env.example` to `.env` (if mis
 - **Landing & Gateway Overview**: `http://localhost:3000`
 - **Customer Security Portal**: `http://localhost:3000/dashboard` — Register your organization account in the UI to issue scoped API keys, configure targets/policies, inspect traffic, and export reports.
 - **Developer Docs & SDK Examples**: `http://localhost:3000/docs`
-- **Platform Owner Console (Isolated Admin)**: `http://localhost:3000/platform` — Default local bootstrap credentials from `.env.example`: `platform-admin@aegis.local` / `AegisPlatformOwner!2026` *(change all secrets and passwords in `.env` before production deployment)*.
+- **Platform Owner Console (Isolated Admin)**: `http://localhost:3000/platform` — Default local bootstrap credentials from `.env.example`: `admin@securax.io` (or type `admin`) / `admin123` *(change all secrets and passwords in `.env` before production deployment)*.
 - **Central Security API & Reverse Proxy**: `http://localhost:4000/api/v1/` and `http://localhost:4000/gateway/:projectSlug/*`
 
 ### 4. Optional: Docker Compose Stack or Dev Hot-Reload

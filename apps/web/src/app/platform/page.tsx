@@ -39,7 +39,7 @@ interface PlatformBundle {
 }
 
 export default function PlatformConsolePage() {
-  const [email, setEmail] = useState('platform-admin@aegis.local');
+  const [email, setEmail] = useState('admin@securax.io');
   const [password, setPassword] = useState('');
   const [authed, setAuthed] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -142,9 +142,11 @@ export default function PlatformConsolePage() {
     setBusy(true);
     setError(null);
     try {
+      const normalizedEmail =
+        email.trim().toLowerCase() === 'admin' ? 'admin@securax.io' : email.trim();
       const res = await apiFetch<{ token: string; user: { role: string } }>('/api/v1/auth/login', {
         method: 'POST',
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email: normalizedEmail, password }),
       });
       if (res.user.role !== 'platform_owner') {
         setError('Access Denied: This console is strictly isolated to platform_owner accounts.');
@@ -219,13 +221,14 @@ export default function PlatformConsolePage() {
           <form onSubmit={handlePlatformLogin} className="mt-5 space-y-3.5">
             <div>
               <label className="mb-1 block font-mono-tech text-[11px] uppercase text-[#98a2b3]">
-                Platform Owner Email
+                Platform Owner User / Email
               </label>
               <input
                 required
-                type="email"
+                type="text"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
+                placeholder="admin@securax.io (or admin)"
                 className="w-full rounded-lg border border-[#232a36] bg-[#07090d] px-3 py-2 text-sm text-[#eceff4]"
               />
             </div>
