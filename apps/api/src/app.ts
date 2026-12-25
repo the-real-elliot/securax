@@ -6,6 +6,7 @@ import { ZodError } from 'zod';
 import type { DetectionFinding, NormalizedSecurityEvent } from '@aegis/shared';
 import { loadConfig, type AegisConfig } from './config.js';
 import { openDatabase, type AegisDatabase } from './db/database.js';
+import { isAllowedFrontendOrigin } from './lib/origin.js';
 import { registerCustomerRoutes } from './routes/customer.js';
 import { registerGatewayAndTelemetryRoutes } from './routes/gateway-telemetry.js';
 import { registerPlatformRoutes } from './routes/platform.js';
@@ -123,12 +124,7 @@ export async function buildApp(
   await app.register(cookie);
   await app.register(cors, {
     origin: (origin, cb) => {
-      if (!origin) return cb(null, true);
-      if (
-        origin === config.frontendUrl ||
-        origin.startsWith('http://localhost:') ||
-        origin.startsWith('http://127.0.0.1:')
-      ) {
+      if (isAllowedFrontendOrigin(origin, config)) {
         return cb(null, true);
       }
       cb(new Error('CORS origin not allowed'), false);

@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { AegisServices } from '../app.js';
 import { securityEventBus } from '../lib/events-bus.js';
+import { isAllowedFrontendOrigin } from '../lib/origin.js';
 
 export function registerPlatformRoutes(app: FastifyInstance, services: AegisServices): void {
   const { db, auth, audit, queue, reporting } = services;
@@ -168,10 +169,7 @@ export function registerPlatformRoutes(app: FastifyInstance, services: AegisServ
     auth.requirePlatformOwner(req);
     const origin = req.headers.origin;
     const allowedOrigin =
-      origin &&
-      (origin === services.config.frontendUrl ||
-        origin.startsWith('http://localhost:') ||
-        origin.startsWith('http://127.0.0.1:'))
+      origin && isAllowedFrontendOrigin(origin, services.config)
         ? origin
         : services.config.frontendUrl;
 

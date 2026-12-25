@@ -25,22 +25,53 @@ SECURAX is a commercial cybersecurity infrastructure platform centered around on
   - Customer Administration Portal (`/dashboard`)
   - Strictly isolated Platform Owner Console (`/platform`)
 
-## Quick Start
+## How to Run on Any Device (Step-by-Step)
+
+Requires **Node.js 22+** (uses built-in `node:sqlite`, so no external database installation is required for local or LAN execution).
+
+### 1. Clone the Repository
 
 ```bash
+git clone https://github.com/the-real-elliot/securax.git
+cd securax
+```
+
+### 2. Launch with the One-Click Start Button
+
+On first run, the launcher automatically copies `.env.example` to `.env` (if missing), runs `npm install` (if `node_modules` is missing), builds all workspaces, starts the Central API (`:4000`) and Web Console (`:3000`) on `0.0.0.0`, prints your local and LAN URLs, and opens `http://localhost:3000`:
+
+- **Windows**: Double-click `START-SECURAX.cmd` (or run `npm start` in Terminal/PowerShell)
+- **macOS**: Double-click `Start-Securax.command` (first run if needed: `chmod +x Start-Securax.command start-securax.mjs`)
+- **Linux**: Run `./start-securax.sh` (or `npm start` / `node start-securax.mjs`)
+- **Mobile / Tablet / Other Devices on Wi-Fi (LAN)**: Open the `LAN / Mobile URL` printed by the launcher (e.g. `http://192.168.1.38:3000`). The frontend automatically routes browser API requests to port `4000` on the same hostname, and RFC1918 LAN origins (`10.x`, `172.16-31.x`, `192.168.x`) are allowed by CORS.
+- **Launcher Flags**:
+  - `--no-open` — Start API & Web servers without opening a browser tab
+  - `--rebuild` — Force a clean rebuild of all workspaces before starting
+
+### 3. Open the Consoles
+
+- **Landing & Gateway Overview**: `http://localhost:3000`
+- **Customer Security Portal**: `http://localhost:3000/dashboard` — Register your organization account in the UI to issue scoped API keys, configure targets/policies, inspect traffic, and export reports.
+- **Developer Docs & SDK Examples**: `http://localhost:3000/docs`
+- **Platform Owner Console (Isolated Admin)**: `http://localhost:3000/platform` — Default local bootstrap credentials from `.env.example`: `platform-admin@aegis.local` / `AegisPlatformOwner!2026` *(change all secrets and passwords in `.env` before production deployment)*.
+- **Central Security API & Reverse Proxy**: `http://localhost:4000/api/v1/` and `http://localhost:4000/gateway/:projectSlug/*`
+
+### 4. Optional: Docker Compose Stack or Dev Hot-Reload
+
+```bash
+# Containerized stack (API + Web + PostgreSQL + Redis + NGINX Reverse Proxy)
+docker compose -f deploy/docker-compose.yml up --build
+
+# Or hot-reload development mode
 npm install
 cp .env.example .env
-npm run build
 npm run dev
 ```
 
-- Customer Portal: `http://localhost:3000`
-- Developer Docs: `http://localhost:3000/docs`
-- Platform Owner Console: `http://localhost:3000/platform`
-- Central API & Gateway: `http://localhost:4000`
-
-## Running Tests
+## Verification & Automated Tests
 
 ```bash
+npm run build
+npm run typecheck
 npm test
 ```

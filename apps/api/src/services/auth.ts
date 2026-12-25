@@ -2,6 +2,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { ApiKeyScope, Role } from '@aegis/shared';
 import type { AegisConfig } from '../config.js';
+import { isAllowedFrontendOrigin } from '../lib/origin.js';
 import {
   decryptSecret,
   encryptSecret,
@@ -409,7 +410,7 @@ export class AuthService {
     if (!bearerToken && cookieToken && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
       const origin = req.headers.origin;
       const requestedWith = req.headers['x-aegis-csrf'];
-      if (origin && origin !== this.config.frontendUrl && !origin.startsWith('http://localhost:') && !origin.startsWith('http://127.0.0.1:')) {
+      if (origin && !isAllowedFrontendOrigin(origin, this.config)) {
         throw Object.assign(new Error('CSRF origin validation failed'), { statusCode: 403 });
       }
       if (!origin && !requestedWith && this.config.nodeEnv === 'production') {

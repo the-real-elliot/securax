@@ -17,6 +17,7 @@ import {
 import type { AegisServices } from '../app.js';
 import { generateId, hashPassword, slugify } from '../lib/crypto.js';
 import { securityEventBus } from '../lib/events-bus.js';
+import { isAllowedFrontendOrigin } from '../lib/origin.js';
 import { validateOutboundUrl } from '../lib/ssrf.js';
 
 export function registerCustomerRoutes(app: FastifyInstance, services: AegisServices): void {
@@ -782,12 +783,7 @@ export function registerCustomerRoutes(app: FastifyInstance, services: AegisServ
     const ctx = auth.authenticateRequest(req);
     const origin = req.headers.origin;
     const allowedOrigin =
-      origin &&
-      (origin === config.frontendUrl ||
-        origin.startsWith('http://localhost:') ||
-        origin.startsWith('http://127.0.0.1:'))
-        ? origin
-        : config.frontendUrl;
+      origin && isAllowedFrontendOrigin(origin, config) ? origin : config.frontendUrl;
 
     reply.hijack();
     reply.raw.writeHead(200, {

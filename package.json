@@ -2,11 +2,15 @@
   "name": "aegis-security-platform",
   "version": "1.0.0",
   "private": true,
+  "bin": {
+    "securax": "./start-securax.mjs"
+  },
   "workspaces": [
     "packages/*",
     "apps/*"
   ],
   "scripts": {
+    "start": "node start-securax.mjs",
     "dev": "node scripts/dev.mjs",
     "dev:api": "npm run dev --workspace=@aegis/api",
     "dev:web": "npm run dev --workspace=@aegis/web",
