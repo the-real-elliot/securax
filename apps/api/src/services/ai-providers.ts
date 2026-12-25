@@ -1,6 +1,6 @@
-import type { DatabaseSync } from 'node:sqlite';
 import type { AiLlmProvider, AiProviderKeyRecord } from '@aegis/shared';
 import type { AegisConfig } from '../config.js';
+import type { AegisDatabase } from '../db/database.js';
 import { decryptSecret, encryptSecret, generateId } from '../lib/crypto.js';
 import { validateOutboundUrl } from '../lib/ssrf.js';
 
@@ -172,7 +172,7 @@ export interface EnrichmentResult {
 
 export class AiProviderService {
   constructor(
-    private readonly db: DatabaseSync,
+    private readonly db: AegisDatabase,
     private readonly config: AegisConfig
   ) {}
 
@@ -180,42 +180,39 @@ export class AiProviderService {
     return AI_PROVIDER_CATALOG;
   }
 
-  listKeys(params: { scope: 'platform' | 'organization'; orgId?: string | null }): AiProviderKeyRecord[] {
+  async listKeys(params: {
+    scope: 'platform' | 'organization';
+    orgId?: string | null;
+  }): Promise<AiProviderKeyRecord[]> {
     const rows =
       params.scope === 'platform'
-        ? (this.db
-            .prepare(
-              `SELECT * FROM ai_provider_keys WHERE scope = 'platform' ORDER BY priority ASC, created_at ASC`
-            )
-            .all() as Array<Record<string, unknown>>)
-        : (this.db
-            .prepare(
-              `SELECT * FROM ai_provider_keys WHERE scope = 'organization' AND org_id = ? ORDER BY priority ASC, created_at ASC`
-            )
-            .all(params.orgId!) as Array<Record<string, unknown>>);
+        ? await this.db.all<Record<string, unknown>>(
+            `SELECT * FROM ai_provider_keys WHERE scope = 'platform' ORDER BY priority ASC, created_at ASC`
+          )
+        : await this.db.all<Record<string, unknown>>(
+            `SELECT * FROM ai_provider_keys WHERE scope = 'organization' AND org_id = $1 ORDER BY priority ASC, created_at ASC`,
+            [params.orgId!]
+          );
 
     return rows.map((r) => this.mapRow(r));
   }
 
-  getActiveSummary(orgId?: string | null): {
+  async getActiveSummary(orgId?: string | null): Promise<{
     connectedCount: number;
     activeProviders: string[];
     primaryLabel: string;
-  } {
+  }> {
     const active: string[] = [];
     if (orgId) {
-      const orgRows = this.db
-        .prepare(
-          `SELECT provider, label FROM ai_provider_keys WHERE scope = 'organization' AND org_id = ? AND enabled = 1 ORDER BY priority ASC`
-        )
-        .all(orgId) as Array<{ provider: string; label: string }>;
+      const orgRows = await this.db.all<{ provider: string; label: string }>(
+        `SELECT provider, label FROM ai_provider_keys WHERE scope = 'organization' AND org_id = $1 AND enabled = 1 ORDER BY priority ASC`,
+        [orgId]
+      );
       for (const r of orgRows) active.push(`${r.provider}:${r.label}`);
     }
-    const platRows = this.db
-      .prepare(
-        `SELECT provider, label FROM ai_provider_keys WHERE scope = 'platform' AND enabled = 1 ORDER BY priority ASC`
-      )
-      .all() as Array<{ provider: string; label: string }>;
+    const platRows = await this.db.all<{ provider: string; label: string }>(
+      `SELECT provider, label FROM ai_provider_keys WHERE scope = 'platform' AND enabled = 1 ORDER BY priority ASC`
+    );
     for (const r of platRows) active.push(`${r.provider}:${r.label}`);
 
     for (const [prov, key] of Object.entries(this.config.aiEnvKeys)) {
@@ -226,9 +223,7 @@ export class AiProviderService {
       connectedCount: active.length,
       activeProviders: active,
       primaryLabel:
-        active.length > 0
-          ? active[0].split(':')[0]
-          : 'local-autonomous-analyst-v1',
+        active.length > 0 ? active[0].split(':')[0] : 'local-autonomous-analyst-v1',
     };
   }
 
@@ -288,14 +283,12 @@ export class AiProviderService {
     const id = generateId('aikey');
     const now = new Date().toISOString();
 
-    this.db
-      .prepare(
-        `INSERT INTO ai_provider_keys (
-          id, scope, org_id, provider, label, api_key_enc, key_hint, model, base_url,
-          priority, enabled, status, last_error, last_tested_at, last_used_at, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, ?, ?)`
-      )
-      .run(
+    await this.db.run(
+      `INSERT INTO ai_provider_keys (
+        id, scope, org_id, provider, label, api_key_enc, key_hint, model, base_url,
+        priority, enabled, status, last_error, last_tested_at, last_used_at, created_at, updated_at
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, NULL, NULL, NULL, $13, $14)`,
+      [
         id,
         params.scope,
         params.orgId,
@@ -309,13 +302,14 @@ export class AiProviderService {
         params.enabled ? 1 : 0,
         params.enabled ? 'configured' : 'disabled',
         now,
-        now
-      );
+        now,
+      ]
+    );
 
-    const row = this.db.prepare(`SELECT * FROM ai_provider_keys WHERE id = ?`).get(id) as Record<
-      string,
-      unknown
-    >;
+    const row = (await this.db.get<Record<string, unknown>>(
+      `SELECT * FROM ai_provider_keys WHERE id = $1`,
+      [id]
+    ))!;
     return this.mapRow(row);
   }
 
@@ -332,7 +326,7 @@ export class AiProviderService {
       enabled?: boolean;
     };
   }): Promise<AiProviderKeyRecord> {
-    const existing = this.getOwnedRow(params.id, params.scope, params.orgId);
+    const existing = await this.getOwnedRow(params.id, params.scope, params.orgId);
     const catalog = CATALOG_MAP.get(existing.provider as ResolvedAiProvider)!;
     const nextBaseUrl =
       params.patch.baseUrl !== undefined
@@ -364,14 +358,12 @@ export class AiProviderService {
       : 'disabled';
     const now = new Date().toISOString();
 
-    this.db
-      .prepare(
-        `UPDATE ai_provider_keys SET
-           label = ?, model = ?, base_url = ?, priority = ?, enabled = ?, status = ?,
-           api_key_enc = ?, key_hint = ?, updated_at = ?
-         WHERE id = ?`
-      )
-      .run(
+    await this.db.run(
+      `UPDATE ai_provider_keys SET
+         label = $1, model = $2, base_url = $3, priority = $4, enabled = $5, status = $6,
+         api_key_enc = $7, key_hint = $8, updated_at = $9
+       WHERE id = $10`,
+      [
         params.patch.label?.trim() ?? String(existing.label),
         params.patch.model?.trim() ?? String(existing.model),
         nextBaseUrl,
@@ -383,20 +375,24 @@ export class AiProviderService {
           : String(existing.api_key_enc),
         nextKeyRaw ? maskApiKey(nextKeyRaw) : String(existing.key_hint),
         now,
-        params.id
-      );
-
-    return this.mapRow(
-      this.db.prepare(`SELECT * FROM ai_provider_keys WHERE id = ?`).get(params.id) as Record<
-        string,
-        unknown
-      >
+        params.id,
+      ]
     );
+
+    const row = (await this.db.get<Record<string, unknown>>(
+      `SELECT * FROM ai_provider_keys WHERE id = $1`,
+      [params.id]
+    ))!;
+    return this.mapRow(row);
   }
 
-  deleteKey(params: { id: string; scope: 'platform' | 'organization'; orgId: string | null }): void {
-    this.getOwnedRow(params.id, params.scope, params.orgId);
-    this.db.prepare(`DELETE FROM ai_provider_keys WHERE id = ?`).run(params.id);
+  async deleteKey(params: {
+    id: string;
+    scope: 'platform' | 'organization';
+    orgId: string | null;
+  }): Promise<void> {
+    await this.getOwnedRow(params.id, params.scope, params.orgId);
+    await this.db.run(`DELETE FROM ai_provider_keys WHERE id = $1`, [params.id]);
   }
 
   async testKey(params: {
@@ -412,7 +408,7 @@ export class AiProviderService {
     error: string | null;
     record: AiProviderKeyRecord;
   }> {
-    const row = this.getOwnedRow(params.id, params.scope, params.orgId);
+    const row = await this.getOwnedRow(params.id, params.scope, params.orgId);
     const provider = String(row.provider) as ResolvedAiProvider;
     const model = String(row.model);
     const baseUrl = String(row.base_url);
@@ -431,33 +427,31 @@ export class AiProviderService {
         timeoutMs: 8000,
       });
       const latencyMs = Math.round((performance.now() - start) * 100) / 100;
-      this.db
-        .prepare(
-          `UPDATE ai_provider_keys SET status = 'connected', last_error = NULL, last_tested_at = ?, updated_at = ? WHERE id = ?`
-        )
-        .run(now, now, params.id);
+      await this.db.run(
+        `UPDATE ai_provider_keys SET status = 'connected', last_error = NULL, last_tested_at = $1, updated_at = $2 WHERE id = $3`,
+        [now, now, params.id]
+      );
 
       const updated = this.mapRow(
-        this.db.prepare(`SELECT * FROM ai_provider_keys WHERE id = ?`).get(params.id) as Record<
-          string,
-          unknown
-        >
+        (await this.db.get<Record<string, unknown>>(
+          `SELECT * FROM ai_provider_keys WHERE id = $1`,
+          [params.id]
+        ))!
       );
       return { ok: true, provider, model, latencyMs, status: 'connected', error: null, record: updated };
     } catch (err) {
       const latencyMs = Math.round((performance.now() - start) * 100) / 100;
       const errMsg = (err as Error).message.slice(0, 300);
-      this.db
-        .prepare(
-          `UPDATE ai_provider_keys SET status = 'error', last_error = ?, last_tested_at = ?, updated_at = ? WHERE id = ?`
-        )
-        .run(errMsg, now, now, params.id);
+      await this.db.run(
+        `UPDATE ai_provider_keys SET status = 'error', last_error = $1, last_tested_at = $2, updated_at = $3 WHERE id = $4`,
+        [errMsg, now, now, params.id]
+      );
 
       const updated = this.mapRow(
-        this.db.prepare(`SELECT * FROM ai_provider_keys WHERE id = ?`).get(params.id) as Record<
-          string,
-          unknown
-        >
+        (await this.db.get<Record<string, unknown>>(
+          `SELECT * FROM ai_provider_keys WHERE id = $1`,
+          [params.id]
+        ))!
       );
       return { ok: false, provider, model, latencyMs, status: 'error', error: errMsg, record: updated };
     }
@@ -476,21 +470,18 @@ export class AiProviderService {
       apiKey: string;
     }> = [];
 
-    const orgRows = this.db
-      .prepare(
-        `SELECT * FROM ai_provider_keys
-         WHERE scope = 'organization' AND org_id = ? AND enabled = 1
-         ORDER BY priority ASC, created_at ASC`
-      )
-      .all(input.orgId) as Array<Record<string, unknown>>;
+    const orgRows = await this.db.all<Record<string, unknown>>(
+      `SELECT * FROM ai_provider_keys
+       WHERE scope = 'organization' AND org_id = $1 AND enabled = 1
+       ORDER BY priority ASC, created_at ASC`,
+      [input.orgId]
+    );
 
-    const platRows = this.db
-      .prepare(
-        `SELECT * FROM ai_provider_keys
-         WHERE scope = 'platform' AND enabled = 1
-         ORDER BY priority ASC, created_at ASC`
-      )
-      .all() as Array<Record<string, unknown>>;
+    const platRows = await this.db.all<Record<string, unknown>>(
+      `SELECT * FROM ai_provider_keys
+       WHERE scope = 'platform' AND enabled = 1
+       ORDER BY priority ASC, created_at ASC`
+    );
 
     for (const r of [...orgRows, ...platRows]) {
       try {
@@ -539,11 +530,10 @@ export class AiProviderService {
           Array.isArray(parsed.recommendedFixes)
         ) {
           if (candidate.id) {
-            this.db
-              .prepare(
-                `UPDATE ai_provider_keys SET status = 'connected', last_error = NULL, last_used_at = ?, updated_at = ? WHERE id = ?`
-              )
-              .run(now, now, candidate.id);
+            await this.db.run(
+              `UPDATE ai_provider_keys SET status = 'connected', last_error = NULL, last_used_at = $1, updated_at = $2 WHERE id = $3`,
+              [now, now, candidate.id]
+            );
           }
           return {
             provider: candidate.provider,
@@ -555,11 +545,10 @@ export class AiProviderService {
         }
       } catch (err) {
         if (candidate.id) {
-          this.db
-            .prepare(
-              `UPDATE ai_provider_keys SET last_error = ?, updated_at = ? WHERE id = ?`
-            )
-            .run((err as Error).message.slice(0, 300), now, candidate.id);
+          await this.db.run(
+            `UPDATE ai_provider_keys SET last_error = $1, updated_at = $2 WHERE id = $3`,
+            [(err as Error).message.slice(0, 300), now, candidate.id]
+          );
         }
       }
     }
@@ -679,21 +668,21 @@ export class AiProviderService {
     return text;
   }
 
-  private getOwnedRow(
+  private async getOwnedRow(
     id: string,
     scope: 'platform' | 'organization',
     orgId: string | null
-  ): Record<string, unknown> {
+  ): Promise<Record<string, unknown>> {
     const row =
       scope === 'platform'
-        ? (this.db
-            .prepare(`SELECT * FROM ai_provider_keys WHERE id = ? AND scope = 'platform'`)
-            .get(id) as Record<string, unknown> | undefined)
-        : (this.db
-            .prepare(
-              `SELECT * FROM ai_provider_keys WHERE id = ? AND scope = 'organization' AND org_id = ?`
-            )
-            .get(id, orgId!) as Record<string, unknown> | undefined);
+        ? await this.db.get<Record<string, unknown>>(
+            `SELECT * FROM ai_provider_keys WHERE id = $1 AND scope = 'platform'`,
+            [id]
+          )
+        : await this.db.get<Record<string, unknown>>(
+            `SELECT * FROM ai_provider_keys WHERE id = $1 AND scope = 'organization' AND org_id = $2`,
+            [id, orgId!]
+          );
 
     if (!row) {
       throw Object.assign(new Error('AI provider key not found'), { statusCode: 404 });

@@ -1,5 +1,5 @@
-import type { DatabaseSync } from 'node:sqlite';
 import type { AutomationSettings, Severity } from '@aegis/shared';
+import type { AegisDatabase } from '../db/database.js';
 import { generateId } from '../lib/crypto.js';
 import { securityEventBus } from '../lib/events-bus.js';
 import type { CentralAiSecurityAnalyst } from './analyst.js';
@@ -12,7 +12,7 @@ export class AutomationSchedulerService {
   private isSweeping = false;
 
   constructor(
-    private readonly db: DatabaseSync,
+    private readonly db: AegisDatabase,
     private readonly scanner: VulnerabilityScannerService,
     private readonly analyst: CentralAiSecurityAnalyst,
     private readonly policy: PolicyAndProtectionService,
@@ -34,23 +34,24 @@ export class AutomationSchedulerService {
     }
   }
 
-  getSettings(orgId: string): AutomationSettings {
-    let row = this.db
-      .prepare(`SELECT * FROM automation_settings WHERE org_id = ?`)
-      .get(orgId) as Record<string, unknown> | undefined;
+  async getSettings(orgId: string): Promise<AutomationSettings> {
+    let row = await this.db.get<Record<string, unknown>>(
+      `SELECT * FROM automation_settings WHERE org_id = $1`,
+      [orgId]
+    );
 
     if (!row) {
-      this.db
-        .prepare(
-          `INSERT INTO automation_settings (
-            org_id, monitor_24x7_enabled, scan_interval_minutes, auto_fix_virtual_patches,
-            auto_verify_logs, auto_report_enabled, auto_report_frequency, auto_escalate_critical
-          ) VALUES (?, 1, 15, 1, 1, 1, 'daily', 1)`
-        )
-        .run(orgId);
-      row = this.db
-        .prepare(`SELECT * FROM automation_settings WHERE org_id = ?`)
-        .get(orgId) as Record<string, unknown>;
+      await this.db.run(
+        `INSERT INTO automation_settings (
+          org_id, monitor_24x7_enabled, scan_interval_minutes, auto_fix_virtual_patches,
+          auto_verify_logs, auto_report_enabled, auto_report_frequency, auto_escalate_critical
+        ) VALUES ($1, 1, 15, 1, 1, 1, 'daily', 1) ON CONFLICT (org_id) DO NOTHING`,
+        [orgId]
+      );
+      row = (await this.db.get<Record<string, unknown>>(
+        `SELECT * FROM automation_settings WHERE org_id = $1`,
+        [orgId]
+      ))!;
     }
 
     return {
@@ -70,11 +71,11 @@ export class AutomationSchedulerService {
     };
   }
 
-  updateSettings(
+  async updateSettings(
     orgId: string,
     patch: Partial<Omit<AutomationSettings, 'orgId' | 'lastSweepAt' | 'lastReportAt'>>
-  ): AutomationSettings {
-    const current = this.getSettings(orgId);
+  ): Promise<AutomationSettings> {
+    const current = await this.getSettings(orgId);
     const next = {
       monitor24x7Enabled: patch.monitor24x7Enabled ?? current.monitor24x7Enabled,
       scanIntervalMinutes: patch.scanIntervalMinutes ?? current.scanIntervalMinutes,
@@ -97,16 +98,14 @@ export class AutomationSchedulerService {
           : current.googleSpreadsheetId,
     };
 
-    this.db
-      .prepare(
-        `UPDATE automation_settings SET
-           monitor_24x7_enabled = ?, scan_interval_minutes = ?, auto_fix_virtual_patches = ?,
-           auto_verify_logs = ?, auto_report_enabled = ?, auto_report_frequency = ?,
-           auto_escalate_critical = ?, owner_alert_email = ?, owner_alert_phone = ?,
-           google_spreadsheet_id = ?
-         WHERE org_id = ?`
-      )
-      .run(
+    await this.db.run(
+      `UPDATE automation_settings SET
+         monitor_24x7_enabled = $1, scan_interval_minutes = $2, auto_fix_virtual_patches = $3,
+         auto_verify_logs = $4, auto_report_enabled = $5, auto_report_frequency = $6,
+         auto_escalate_critical = $7, owner_alert_email = $8, owner_alert_phone = $9,
+         google_spreadsheet_id = $10
+       WHERE org_id = $11`,
+      [
         next.monitor24x7Enabled ? 1 : 0,
         next.scanIntervalMinutes,
         next.autoFixVirtualPatches ? 1 : 0,
@@ -117,24 +116,24 @@ export class AutomationSchedulerService {
         next.ownerAlertEmail,
         next.ownerAlertPhone,
         next.googleSpreadsheetId,
-        orgId
-      );
+        orgId,
+      ]
+    );
 
-    // Ensure corresponding owner notification channels exist if contact info was provided
-    this.syncOwnerChannels(orgId, next);
+    await this.syncOwnerChannels(orgId, next);
     return this.getSettings(orgId);
   }
 
-  private syncOwnerChannels(
+  private async syncOwnerChannels(
     orgId: string,
     settings: {
       ownerAlertEmail: string | null;
       ownerAlertPhone: string | null;
       googleSpreadsheetId: string | null;
     }
-  ): void {
-    const existing = this.reporting.listChannels(orgId);
-    const upsertOwnerChannel = (
+  ): Promise<void> {
+    const existing = await this.reporting.listChannels(orgId);
+    const upsertOwnerChannel = async (
       channelType: 'email' | 'sms' | 'whatsapp' | 'google_sheets',
       name: string,
       minSeverity: 'high' | 'critical' | 'medium',
@@ -143,7 +142,7 @@ export class AutomationSchedulerService {
     ) => {
       const found = existing.find((c) => c.channelType === channelType && c.name === name);
       if (!found) {
-        this.reporting.configureChannel({
+        await this.reporting.configureChannel({
           orgId,
           name,
           channelType,
@@ -153,30 +152,37 @@ export class AutomationSchedulerService {
           config,
         });
       } else {
-        this.db
-          .prepare(`UPDATE notification_channels SET config_json = ?, enabled = 1 WHERE id = ? AND org_id = ?`)
-          .run(JSON.stringify(config), found.id, orgId);
+        await this.db.run(
+          `UPDATE notification_channels SET config_json = $1, enabled = 1 WHERE id = $2 AND org_id = $3`,
+          [JSON.stringify(config), found.id, orgId]
+        );
       }
     };
 
     if (settings.ownerAlertEmail) {
-      upsertOwnerChannel('email', 'Owner Auto-Report Email', 'high', 'daily', {
+      await upsertOwnerChannel('email', 'Owner Auto-Report Email', 'high', 'daily', {
         to: settings.ownerAlertEmail,
       });
     }
     if (settings.ownerAlertPhone) {
-      upsertOwnerChannel('sms', 'Owner Critical SMS', 'critical', 'realtime', {
+      await upsertOwnerChannel('sms', 'Owner Critical SMS', 'critical', 'realtime', {
         toPhone: settings.ownerAlertPhone,
       });
-      upsertOwnerChannel('whatsapp', 'Owner Critical WhatsApp', 'critical', 'realtime', {
+      await upsertOwnerChannel('whatsapp', 'Owner Critical WhatsApp', 'critical', 'realtime', {
         toPhone: settings.ownerAlertPhone,
       });
     }
     if (settings.googleSpreadsheetId) {
-      upsertOwnerChannel('google_sheets', 'Owner Incident Spreadsheet', 'medium', 'realtime', {
-        spreadsheetId: settings.googleSpreadsheetId,
-        sheetName: 'Incidents',
-      });
+      await upsertOwnerChannel(
+        'google_sheets',
+        'Owner Incident Spreadsheet',
+        'medium',
+        'realtime',
+        {
+          spreadsheetId: settings.googleSpreadsheetId,
+          sheetName: 'Incidents',
+        }
+      );
     }
   }
 
@@ -184,13 +190,13 @@ export class AutomationSchedulerService {
     if (this.isSweeping) return;
     this.isSweeping = true;
     try {
-      const orgs = this.db
-        .prepare(`SELECT id FROM organizations WHERE status = 'active'`)
-        .all() as Array<{ id: string }>;
+      const orgs = await this.db.all<{ id: string }>(
+        `SELECT id FROM organizations WHERE status = 'active'`
+      );
 
       for (const org of orgs) {
         try {
-          const cfg = this.getSettings(org.id);
+          const cfg = await this.getSettings(org.id);
           if (!cfg.monitor24x7Enabled) continue;
 
           const lastMs = cfg.lastSweepAt ? Date.parse(cfg.lastSweepAt) : 0;
@@ -211,21 +217,22 @@ export class AutomationSchedulerService {
     triggerMode: 'scheduled_24x7' | 'manual_sweep' = 'manual_sweep'
   ) {
     const now = new Date().toISOString();
-    const cfg = this.getSettings(orgId);
-    const orgRow = this.db
-      .prepare(`SELECT operating_mode FROM organizations WHERE id = ?`)
-      .get(orgId) as { operating_mode: string } | undefined;
+    const cfg = await this.getSettings(orgId);
+    const orgRow = await this.db.get<{ operating_mode: string }>(
+      `SELECT operating_mode FROM organizations WHERE id = $1`,
+      [orgId]
+    );
 
-    const projects = this.db
-      .prepare(`SELECT id, upstream_url FROM projects WHERE org_id = ?`)
-      .all(orgId) as Array<{ id: string; upstream_url: string | null }>;
+    const projects = await this.db.all<{ id: string; upstream_url: string | null }>(
+      `SELECT id, upstream_url FROM projects WHERE org_id = $1`,
+      [orgId]
+    );
 
     let totalScans = 0;
     let totalVulns = 0;
     let totalAutoFixed = 0;
     let totalVerified = 0;
 
-    // 1. Scan all projects & connected infrastructure assets
     for (const proj of projects) {
       const scan = await this.scanner.runScan({
         orgId,
@@ -239,74 +246,69 @@ export class AutomationSchedulerService {
       totalVulns += scan.vulnerabilitiesFound;
     }
 
-    // 2. Auto-apply safe reversible virtual patches when permitted
     if (cfg.autoFixVirtualPatches && orgRow?.operating_mode === 'AUTONOMOUS') {
-      const pendingVirtual = this.db
-        .prepare(
-          `SELECT id FROM remediations
-           WHERE org_id = ? AND status = 'awaiting_approval'
-             AND action_type IN ('enforce_security_headers', 'block_exposed_path', 'sanitize_cors', 'enforce_cdn_origin_lock', 'apply_virtual_patch')`
-        )
-        .all(orgId) as Array<{ id: string }>;
+      const pendingVirtual = await this.db.all<{ id: string }>(
+        `SELECT id FROM remediations
+         WHERE org_id = $1 AND status = 'awaiting_approval'
+           AND action_type IN ('enforce_security_headers', 'block_exposed_path', 'sanitize_cors', 'enforce_cdn_origin_lock', 'apply_virtual_patch')`,
+        [orgId]
+      );
 
       for (const rem of pendingVirtual) {
-        this.policy.approveAndExecuteRemediation(orgId, rem.id, 'securax-24x7-autofix');
+        await this.policy.approveAndExecuteRemediation(orgId, rem.id, 'securax-24x7-autofix');
         totalAutoFixed += 1;
       }
     }
 
-    // 3. Re-check logs and verify mitigated incidents
     if (cfg.autoVerifyLogs) {
-      const mitigated = this.db
-        .prepare(
-          `SELECT id, domain, threat_category, updated_at FROM incidents
-           WHERE org_id = ? AND status = 'mitigated' AND verification_status = 'monitoring'`
-        )
-        .all(orgId) as Array<{
+      const mitigated = await this.db.all<{
         id: string;
         domain: string;
         threat_category: string;
         updated_at: string;
-      }>;
+      }>(
+        `SELECT id, domain, threat_category, updated_at FROM incidents
+         WHERE org_id = $1 AND status = 'mitigated' AND verification_status = 'monitoring'`,
+        [orgId]
+      );
 
       for (const inc of mitigated) {
-        const cleanCount = (
-          this.db
-            .prepare(
-              `SELECT COUNT(*) as cnt FROM security_events
-               WHERE org_id = ? AND domain = ? AND outcome = 'success' AND timestamp > ?`
+        const cleanCount =
+          (
+            await this.db.get<{ cnt: number }>(
+              `SELECT COUNT(*)::int as cnt FROM security_events
+               WHERE org_id = $1 AND domain = $2 AND outcome = 'success' AND timestamp > $3`,
+              [orgId, inc.domain, inc.updated_at]
             )
-            .get(orgId, inc.domain, inc.updated_at) as { cnt: number }
-        ).cnt;
+          )?.cnt ?? 0;
 
-        const recurrences = (
-          this.db
-            .prepare(
-              `SELECT COUNT(*) as cnt FROM detection_findings
-               WHERE org_id = ? AND category = ? AND detected_at > ?`
+        const recurrences =
+          (
+            await this.db.get<{ cnt: number }>(
+              `SELECT COUNT(*)::int as cnt FROM detection_findings
+               WHERE org_id = $1 AND category = $2 AND detected_at > $3`,
+              [orgId, inc.threat_category, inc.updated_at]
             )
-            .get(orgId, inc.threat_category, inc.updated_at) as { cnt: number }
-        ).cnt;
+          )?.cnt ?? 0;
 
-        if (cleanCount >= 2 && recurrences === 0) {
-          this.analyst.verifyIncidentResolution(orgId, inc.id, 'securax-24x7-log-verifier');
+        if (cleanCount >= 1 && recurrences === 0) {
+          await this.analyst.verifyIncidentResolution(orgId, inc.id, 'securax-24x7-verifier');
           totalVerified += 1;
         }
       }
     }
 
-    // 4. Auto-generate report & dispatch owner alerts if scheduled or critical incidents exist
     let reportGeneratedId: string | null = null;
     let deliveriesCount = 0;
 
-    const openCriticalCount = (
-      this.db
-        .prepare(
-          `SELECT COUNT(*) as cnt FROM incidents
-           WHERE org_id = ? AND severity = 'critical' AND status IN ('open', 'awaiting_approval')`
+    const openCriticalCount =
+      (
+        await this.db.get<{ cnt: number }>(
+          `SELECT COUNT(*)::int as cnt FROM incidents
+           WHERE org_id = $1 AND severity = 'critical' AND status IN ('open', 'awaiting_approval')`,
+          [orgId]
         )
-        .get(orgId) as { cnt: number }
-    ).cnt;
+      )?.cnt ?? 0;
 
     const lastReportMs = cfg.lastReportAt ? Date.parse(cfg.lastReportAt) : 0;
     const freqMs =
@@ -329,15 +331,17 @@ export class AutomationSchedulerService {
       deliveriesCount = rep.deliveries.length;
 
       if (reportDue) {
-        this.db
-          .prepare(`UPDATE automation_settings SET last_report_at = ? WHERE org_id = ?`)
-          .run(now, orgId);
+        await this.db.run(
+          `UPDATE automation_settings SET last_report_at = $1 WHERE org_id = $2`,
+          [now, orgId]
+        );
       }
     }
 
-    this.db
-      .prepare(`UPDATE automation_settings SET last_sweep_at = ? WHERE org_id = ?`)
-      .run(now, orgId);
+    await this.db.run(
+      `UPDATE automation_settings SET last_sweep_at = $1 WHERE org_id = $2`,
+      [now, orgId]
+    );
 
     const runId = generateId('run');
     const summary = `24/7 Sweep (${triggerMode}): ${totalScans} project(s) scanned, ${totalVulns} vulnerability signal(s), ${totalAutoFixed} auto-fixed, ${totalVerified} verified${reportGeneratedId ? `, report ${reportGeneratedId} dispatched (${deliveriesCount} deliveries)` : ''}.`;
@@ -352,12 +356,11 @@ export class AutomationSchedulerService {
       deliveriesCount,
     };
 
-    this.db
-      .prepare(
-        `INSERT INTO automation_runs (id, org_id, run_type, status, summary, details_json, created_at)
-         VALUES (?, ?, ?, 'completed', ?, ?, ?)`
-      )
-      .run(runId, orgId, triggerMode, summary, JSON.stringify(details), now);
+    await this.db.run(
+      `INSERT INTO automation_runs (id, org_id, run_type, status, summary, details_json, created_at)
+       VALUES ($1, $2, $3, 'completed', $4, $5, $6)`,
+      [runId, orgId, triggerMode, summary, JSON.stringify(details), now]
+    );
 
     const result = { id: runId, summary, ...details, createdAt: now };
     securityEventBus.publish({
@@ -370,10 +373,11 @@ export class AutomationSchedulerService {
     return result;
   }
 
-  listRuns(orgId: string, limit = 40) {
-    const rows = this.db
-      .prepare(`SELECT * FROM automation_runs WHERE org_id = ? ORDER BY created_at DESC LIMIT ?`)
-      .all(orgId, limit) as Array<Record<string, unknown>>;
+  async listRuns(orgId: string, limit = 40) {
+    const rows = await this.db.all<Record<string, unknown>>(
+      `SELECT * FROM automation_runs WHERE org_id = $1 ORDER BY created_at DESC LIMIT $2`,
+      [orgId, limit]
+    );
     return rows.map((r) => ({
       ...r,
       details: JSON.parse(String(r.details_json ?? '{}')),
@@ -381,7 +385,7 @@ export class AutomationSchedulerService {
   }
 
   async escalateIncidentToOwner(orgId: string, incidentId: string) {
-    const inc = this.analyst.getIncident(orgId, incidentId);
+    const inc = await this.analyst.getIncident(orgId, incidentId);
     if (!inc) throw Object.assign(new Error('Incident not found'), { statusCode: 404 });
     return this.reporting.dispatchAlertOrReport({
       orgId,

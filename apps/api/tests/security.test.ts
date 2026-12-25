@@ -56,7 +56,8 @@ describe('AEGIS Central Security Infrastructure API & Gateway', () => {
     webhookUrl = `http://127.0.0.1:${whAddr.port}/hook`;
 
     const built = await buildApp({
-      dbPath: ':memory:',
+      databaseUrl: null,
+      pgDataDir: 'memory://',
       nodeEnv: 'test',
       allowLocalUpstreams: true,
       trustedProxyIps: new Set(), // treat direct test calls as untrusted external clients
@@ -708,12 +709,10 @@ describe('AEGIS Central Security Infrastructure API & Gateway', () => {
     // 4. Platform owner bootstrap uses simplified defaults and migrates legacy default account
     expect(services.config.platformOwnerEmail).toBe('admin@securax.io');
     expect(services.config.platformOwnerPassword).toBe('admin123');
-    services.db
-      .prepare(
-        `UPDATE users SET email = 'platform-admin@aegis.local' WHERE email = 'admin@securax.io' AND role = 'platform_owner'`
-      )
-      .run();
-    services.auth.seedPlatformOwnerIfMissing();
+    await services.db.run(
+      `UPDATE users SET email = 'platform-admin@aegis.local' WHERE email = 'admin@securax.io' AND role = 'platform_owner'`
+    );
+    await services.auth.seedPlatformOwnerIfMissing();
 
     const oldAdminLogin = await app.inject({
       method: 'POST',
@@ -729,5 +728,18 @@ describe('AEGIS Central Security Infrastructure API & Gateway', () => {
     });
     expect(newAdminLogin.statusCode).toBe(200);
     expect(newAdminLogin.json().user.role).toBe('platform_owner');
+
+    // 5. Verify PostgreSQL/TimescaleDB health & time-series bucket aggregation endpoint
+    const healthRes = await app.inject({ method: 'GET', url: '/health' });
+    expect(healthRes.statusCode).toBe(200);
+    expect(healthRes.json().database.engine).toMatch(/postgresql|pglite/);
+
+    const tsRes = await app.inject({
+      method: 'GET',
+      url: '/api/v1/telemetry/timeseries?bucketMinutes=60&hours=24',
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(tsRes.statusCode).toBe(200);
+    expect(tsRes.json().gatewayBuckets.length).toBeGreaterThanOrEqual(1);
   });
 });

@@ -19,6 +19,12 @@ import { apiFetch, getApiBase, getStoredToken, setStoredToken } from '@/lib/api'
 
 interface PlatformBundle {
   overview: {
+    database?: {
+      engine: string;
+      timescaledbEnabled: boolean;
+      timescaleVersion: string | null;
+      hypertables: string[];
+    };
     gatewayHealth: {
       status: string;
       totalRequests: number;
@@ -296,7 +302,7 @@ export default function PlatformConsolePage() {
           </div>
         )}
         {/* Global Health Metrics */}
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
           <div className="rounded-xl border border-[#1d232d] bg-[#0b0d12] p-4">
             <div className="flex items-center justify-between font-mono-tech text-[10px] uppercase text-[#667085]">
               <span>Gateway Health</span>
@@ -308,6 +314,25 @@ export default function PlatformConsolePage() {
             <div className="mt-1 font-mono-tech text-[11px] text-[#98a2b3]">
               {data.overview.gatewayHealth.totalRequests} reqs · Avg{' '}
               {data.overview.gatewayHealth.avgLatencyMs}ms
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-[#1d232d] bg-[#0b0d12] p-4">
+            <div className="flex items-center justify-between font-mono-tech text-[10px] uppercase text-[#667085]">
+              <span>Database & TimescaleDB</span>
+              <Cpu className="h-3.5 w-3.5 text-[#30a46c]" />
+            </div>
+            <div className="mt-2 font-mono-tech text-lg font-semibold text-[#eceff4]">
+              {data.overview.database?.timescaledbEnabled
+                ? `POSTGRES + TIMESCALE ${data.overview.database.timescaleVersion ?? ''}`.trim()
+                : data.overview.database?.engine === 'postgresql'
+                  ? 'POSTGRESQL CLUSTER'
+                  : 'POSTGRESQL (EMBEDDED)'}
+            </div>
+            <div className="mt-1 font-mono-tech text-[11px] text-[#98a2b3]">
+              {data.overview.database?.timescaledbEnabled
+                ? `${data.overview.database.hypertables.length} Timescale hypertables active`
+                : 'PostgreSQL active · Set DATABASE_URL / TimescaleDB for hypertables'}
             </div>
           </div>
 

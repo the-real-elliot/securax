@@ -1,7 +1,7 @@
-import type { DatabaseSync } from 'node:sqlite';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { ApiKeyScope, Role } from '@aegis/shared';
 import type { AegisConfig } from '../config.js';
+import type { AegisDatabase } from '../db/database.js';
 import { isAllowedFrontendOrigin } from '../lib/origin.js';
 import {
   decryptSecret,
@@ -32,60 +32,56 @@ export interface AuthContext {
 
 export class AuthService {
   constructor(
-    private readonly db: DatabaseSync,
+    private readonly db: AegisDatabase,
     private readonly config: AegisConfig,
     private readonly audit: AuditService
   ) {}
 
-  seedPlatformOwnerIfMissing(): void {
+  async seedPlatformOwnerIfMissing(): Promise<void> {
     const targetEmail = this.config.platformOwnerEmail.trim().toLowerCase();
     const targetHash = hashPassword(this.config.platformOwnerPassword);
 
-    const byTarget = this.db
-      .prepare(`SELECT id, role FROM users WHERE email = ?`)
-      .get(targetEmail) as { id: string; role: string } | undefined;
+    const byTarget = await this.db.get<{ id: string; role: string }>(
+      `SELECT id, role FROM users WHERE email = $1`,
+      [targetEmail]
+    );
 
     if (byTarget && byTarget.role === 'platform_owner') {
-      this.db
-        .prepare(`UPDATE users SET password_hash = ?, status = 'active' WHERE id = ?`)
-        .run(targetHash, byTarget.id);
+      await this.db.run(
+        `UPDATE users SET password_hash = $1, status = 'active' WHERE id = $2`,
+        [targetHash, byTarget.id]
+      );
       if (targetEmail !== 'platform-admin@aegis.local') {
-        this.db
-          .prepare(
-            `DELETE FROM users WHERE email = 'platform-admin@aegis.local' AND role = 'platform_owner'`
-          )
-          .run();
+        await this.db.run(
+          `DELETE FROM users WHERE email = 'platform-admin@aegis.local' AND role = 'platform_owner'`
+        );
       }
       return;
     }
 
     if (byTarget) return;
 
-    const legacyOwner = this.db
-      .prepare(
-        `SELECT id FROM users WHERE email = 'platform-admin@aegis.local' AND role = 'platform_owner'`
-      )
-      .get() as { id: string } | undefined;
+    const legacyOwner = await this.db.get<{ id: string }>(
+      `SELECT id FROM users WHERE email = 'platform-admin@aegis.local' AND role = 'platform_owner'`
+    );
 
     if (legacyOwner) {
-      this.db
-        .prepare(
-          `UPDATE users SET email = ?, name = ?, password_hash = ?, status = 'active' WHERE id = ?`
-        )
-        .run(targetEmail, 'SECURAX Platform Owner', targetHash, legacyOwner.id);
+      await this.db.run(
+        `UPDATE users SET email = $1, name = $2, password_hash = $3, status = 'active' WHERE id = $4`,
+        [targetEmail, 'SECURAX Platform Owner', targetHash, legacyOwner.id]
+      );
       return;
     }
 
     const now = new Date().toISOString();
-    this.db
-      .prepare(
-        `INSERT INTO users (id, org_id, email, name, password_hash, role, status, created_at)
-         VALUES (?, NULL, ?, ?, ?, 'platform_owner', 'active', ?)`
-      )
-      .run(generateId('usr'), targetEmail, 'SECURAX Platform Owner', targetHash, now);
+    await this.db.run(
+      `INSERT INTO users (id, org_id, email, name, password_hash, role, status, created_at)
+       VALUES ($1, NULL, $2, $3, $4, 'platform_owner', 'active', $5)`,
+      [generateId('usr'), targetEmail, 'SECURAX Platform Owner', targetHash, now]
+    );
   }
 
-  registerOrganization(params: {
+  async registerOrganization(params: {
     organizationName: string;
     ownerEmail: string;
     ownerName: string;
@@ -95,7 +91,10 @@ export class AuthService {
     sourceIp?: string;
   }) {
     const email = params.ownerEmail.trim().toLowerCase();
-    const existing = this.db.prepare(`SELECT id FROM users WHERE email = ?`).get(email);
+    const existing = await this.db.get<{ id: string }>(
+      `SELECT id FROM users WHERE email = $1`,
+      [email]
+    );
     if (existing) {
       throw Object.assign(new Error('An account with this email already exists'), {
         statusCode: 409,
@@ -110,93 +109,85 @@ export class AuthService {
     const projName = params.projectName?.trim() || 'Primary Application';
     const projSlug = slugify(projName);
 
-    const insertTx = () => {
-      this.db
-        .prepare(
-          `INSERT INTO organizations (id, name, slug, plan_tier, operating_mode, fail_mode, emergency_shutdown, status, created_at)
-           VALUES (?, ?, ?, 'enterprise', 'ASSIST', 'fail_closed', 0, 'active', ?)`
-        )
-        .run(orgId, params.organizationName.trim(), orgSlug, now);
+    const defaultPolicies = [
+      {
+        name: 'Block Critical Website & API Injection Payloads',
+        description:
+          'Blocks critical SQLi, XSS, Command Injection, Path Traversal, and SSRF attempts.',
+        domain: 'all',
+        priority: 10,
+        conditionType: 'threat_severity',
+        conditionConfig: { minSeverity: 'critical' },
+        decision: 'BLOCK',
+        autoAction: 'block_ip',
+      },
+      {
+        name: 'Restrict Dangerous AI Agent Tool Abuse',
+        description: 'Blocks prompt injection and unauthorized high-risk AI tool execution.',
+        domain: 'ai_agent',
+        priority: 20,
+        conditionType: 'ai_tool_restriction',
+        conditionConfig: { minSeverity: 'high' },
+        decision: 'BLOCK',
+        autoAction: 'restrict_agent_tool',
+      },
+      {
+        name: 'Throttle High-Velocity API Abuse',
+        description: 'Applies adaptive throttling to suspicious high-rate callers.',
+        domain: 'api',
+        priority: 30,
+        conditionType: 'rate_limit',
+        conditionConfig: { requestsPerMinute: 120 },
+        decision: 'THROTTLE',
+        autoAction: 'throttle_actor',
+      },
+    ];
 
-      this.db
-        .prepare(
-          `INSERT INTO users (id, org_id, email, name, password_hash, role, status, created_at)
-           VALUES (?, ?, ?, ?, ?, 'owner', 'active', ?)`
-        )
-        .run(userId, orgId, email, params.ownerName.trim(), hashPassword(params.password), now);
+    await this.db.transaction(async (tx) => {
+      await tx.run(
+        `INSERT INTO organizations (id, name, slug, plan_tier, operating_mode, fail_mode, emergency_shutdown, status, created_at)
+         VALUES ($1, $2, $3, 'enterprise', 'ASSIST', 'fail_closed', 0, 'active', $4)`,
+        [orgId, params.organizationName.trim(), orgSlug, now]
+      );
 
-      this.db
-        .prepare(
-          `INSERT INTO projects (
-            id, org_id, name, slug, environment, upstream_url, inspect_responses,
-            operating_mode, fail_mode, registered_routes_json, trusted_proxy_cidrs_json, created_at
-          ) VALUES (?, ?, ?, ?, 'production', ?, 1, NULL, NULL, '[]', '["127.0.0.1","::1"]', ?)`
-        )
-        .run(projectId, orgId, projName, projSlug, params.upstreamUrl ?? null, now);
+      await tx.run(
+        `INSERT INTO users (id, org_id, email, name, password_hash, role, status, created_at)
+         VALUES ($1, $2, $3, $4, $5, 'owner', 'active', $6)`,
+        [userId, orgId, email, params.ownerName.trim(), hashPassword(params.password), now]
+      );
 
-      // Initialize initial 100/100 healthy posture row (no fabricated threats)
-      this.db
-        .prepare(
-          `INSERT INTO security_scores (
-            id, org_id, project_id, overall_score, website_score, api_score,
-            backend_score, database_score, ai_score, cloud_score, cdn_score, calculated_at
-          ) VALUES (?, ?, NULL, 100, 100, 100, 100, 100, 100, 100, 100, ?)`
-        )
-        .run(generateId('scr'), orgId, now);
+      await tx.run(
+        `INSERT INTO projects (
+          id, org_id, name, slug, environment, upstream_url, inspect_responses,
+          operating_mode, fail_mode, registered_routes_json, trusted_proxy_cidrs_json, created_at
+        ) VALUES ($1, $2, $3, $4, 'production', $5, 1, NULL, NULL, '[]', '["127.0.0.1","::1"]', $6)`,
+        [projectId, orgId, projName, projSlug, params.upstreamUrl ?? null, now]
+      );
 
-      this.db
-        .prepare(
-          `INSERT INTO automation_settings (
-            org_id, monitor_24x7_enabled, scan_interval_minutes, auto_fix_virtual_patches,
-            auto_verify_logs, auto_report_enabled, auto_report_frequency, auto_escalate_critical,
-            owner_alert_email, owner_alert_phone, google_spreadsheet_id, last_sweep_at, last_report_at
-          ) VALUES (?, 1, 15, 1, 1, 1, 'daily', 1, ?, NULL, NULL, NULL, NULL)`
-        )
-        .run(orgId, email);
+      await tx.run(
+        `INSERT INTO security_scores (
+          id, org_id, project_id, overall_score, website_score, api_score,
+          backend_score, database_score, ai_score, cloud_score, cdn_score, calculated_at
+        ) VALUES ($1, $2, NULL, 100, 100, 100, 100, 100, 100, 100, 100, $3)`,
+        [generateId('scr'), orgId, now]
+      );
 
-      // Default baseline security policy rules
-      const defaultPolicies = [
-        {
-          name: 'Block Critical Website & API Injection Payloads',
-          description: 'Blocks critical SQLi, XSS, Command Injection, Path Traversal, and SSRF attempts.',
-          domain: 'all',
-          priority: 10,
-          conditionType: 'threat_severity',
-          conditionConfig: { minSeverity: 'critical' },
-          decision: 'BLOCK',
-          autoAction: 'block_ip',
-        },
-        {
-          name: 'Restrict Dangerous AI Agent Tool Abuse',
-          description: 'Blocks prompt injection and unauthorized high-risk AI tool execution.',
-          domain: 'ai_agent',
-          priority: 20,
-          conditionType: 'ai_tool_restriction',
-          conditionConfig: { minSeverity: 'high' },
-          decision: 'BLOCK',
-          autoAction: 'restrict_agent_tool',
-        },
-        {
-          name: 'Throttle High-Velocity API Abuse',
-          description: 'Applies adaptive throttling to suspicious high-rate callers.',
-          domain: 'api',
-          priority: 30,
-          conditionType: 'rate_limit',
-          conditionConfig: { requestsPerMinute: 120 },
-          decision: 'THROTTLE',
-          autoAction: 'throttle_actor',
-        },
-      ];
+      await tx.run(
+        `INSERT INTO automation_settings (
+          org_id, monitor_24x7_enabled, scan_interval_minutes, auto_fix_virtual_patches,
+          auto_verify_logs, auto_report_enabled, auto_report_frequency, auto_escalate_critical,
+          owner_alert_email, owner_alert_phone, google_spreadsheet_id, last_sweep_at, last_report_at
+        ) VALUES ($1, 1, 15, 1, 1, 1, 'daily', 1, $2, NULL, NULL, NULL, NULL)`,
+        [orgId, email]
+      );
 
       for (const pol of defaultPolicies) {
-        this.db
-          .prepare(
-            `INSERT INTO security_policies (
-              id, org_id, project_id, name, description, enabled, domain, priority,
-              condition_type, condition_config_json, decision, auto_action, created_at
-            ) VALUES (?, ?, NULL, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)`
-          )
-          .run(
+        await tx.run(
+          `INSERT INTO security_policies (
+            id, org_id, project_id, name, description, enabled, domain, priority,
+            condition_type, condition_config_json, decision, auto_action, created_at
+          ) VALUES ($1, $2, NULL, $3, $4, 1, $5, $6, $7, $8, $9, $10, $11)`,
+          [
             generateId('pol'),
             orgId,
             pol.name,
@@ -207,21 +198,13 @@ export class AuthService {
             JSON.stringify(pol.conditionConfig),
             pol.decision,
             pol.autoAction,
-            now
-          );
+            now,
+          ]
+        );
       }
-    };
+    });
 
-    this.db.exec('BEGIN');
-    try {
-      insertTx();
-      this.db.exec('COMMIT');
-    } catch (err) {
-      this.db.exec('ROLLBACK');
-      throw err;
-    }
-
-    const keyCreated = this.createApiKey({
+    const keyCreated = await this.createApiKey({
       orgId,
       projectId,
       name: 'Default Central Security Key',
@@ -242,7 +225,7 @@ export class AuthService {
       sourceIp: params.sourceIp,
     });
 
-    this.audit.record({
+    await this.audit.record({
       orgId,
       actorUserId: userId,
       actorEmail: email,
@@ -269,21 +252,17 @@ export class AuthService {
     };
   }
 
-  login(emailInput: string, password: string, sourceIp?: string) {
+  async login(emailInput: string, password: string, sourceIp?: string) {
     const email = emailInput.trim().toLowerCase();
-    const user = this.db
-      .prepare(`SELECT * FROM users WHERE email = ?`)
-      .get(email) as
-      | {
-          id: string;
-          org_id: string | null;
-          email: string;
-          name: string;
-          password_hash: string;
-          role: Role;
-          status: string;
-        }
-      | undefined;
+    const user = await this.db.get<{
+      id: string;
+      org_id: string | null;
+      email: string;
+      name: string;
+      password_hash: string;
+      role: Role;
+      status: string;
+    }>(`SELECT * FROM users WHERE email = $1`, [email]);
 
     if (!user || !verifyPassword(password, user.password_hash)) {
       throw Object.assign(new Error('Invalid email or password'), { statusCode: 401 });
@@ -293,9 +272,10 @@ export class AuthService {
     }
 
     if (user.org_id) {
-      const org = this.db
-        .prepare(`SELECT status FROM organizations WHERE id = ?`)
-        .get(user.org_id) as { status: string } | undefined;
+      const org = await this.db.get<{ status: string }>(
+        `SELECT status FROM organizations WHERE id = $1`,
+        [user.org_id]
+      );
       if (!org || org.status !== 'active') {
         throw Object.assign(new Error('Organization is suspended'), { statusCode: 403 });
       }
@@ -311,7 +291,7 @@ export class AuthService {
       this.config.jwtSecret
     );
 
-    this.audit.record({
+    await this.audit.record({
       orgId: user.org_id,
       actorUserId: user.id,
       actorEmail: user.email,
@@ -335,7 +315,7 @@ export class AuthService {
     };
   }
 
-  createApiKey(params: {
+  async createApiKey(params: {
     orgId: string;
     projectId?: string | null;
     name: string;
@@ -344,32 +324,21 @@ export class AuthService {
     actorUserId?: string | null;
     actorEmail?: string | null;
     actorRole?: string | null;
-    sourceIp?: string | null;
+    sourceIp?: string;
   }) {
-    if (params.projectId) {
-      const proj = this.db
-        .prepare(`SELECT id FROM projects WHERE id = ? AND org_id = ?`)
-        .get(params.projectId, params.orgId);
-      if (!proj) {
-        throw Object.assign(new Error('Project not found in organization'), { statusCode: 404 });
-      }
-    }
-
-    const generated = generateApiKey();
     const id = generateId('key');
     const now = new Date().toISOString();
     const expiresAt = params.expiresInDays
       ? new Date(Date.now() + params.expiresInDays * 86_400_000).toISOString()
       : null;
 
-    this.db
-      .prepare(
-        `INSERT INTO api_keys (
-          id, org_id, project_id, name, key_prefix, key_hash, signing_secret_enc,
-          scopes_json, status, expires_at, last_used_at, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, NULL, ?)`
-      )
-      .run(
+    const generated = generateApiKey();
+    await this.db.run(
+      `INSERT INTO api_keys (
+        id, org_id, project_id, name, key_prefix, key_hash, signing_secret_enc,
+        scopes_json, status, expires_at, last_used_at, created_at
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'active', $9, NULL, $10)`,
+      [
         id,
         params.orgId,
         params.projectId ?? null,
@@ -379,10 +348,11 @@ export class AuthService {
         encryptSecret(generated.signingSecret, this.config.masterSecret),
         JSON.stringify(params.scopes),
         expiresAt,
-        now
-      );
+        now,
+      ]
+    );
 
-    this.audit.record({
+    await this.audit.record({
       orgId: params.orgId,
       actorUserId: params.actorUserId ?? null,
       actorEmail: params.actorEmail ?? null,
@@ -407,11 +377,10 @@ export class AuthService {
     };
   }
 
-  authenticateRequest(
+  async authenticateRequest(
     req: FastifyRequest,
     options: { requiredScope?: ApiKeyScope; allowPlatformOwner?: boolean; requireOrg?: boolean } = {}
-  ): AuthContext {
-    // 1. Check API Key first (`x-aegis-key` or `authorization: Bearer ag_live_...`)
+  ): Promise<AuthContext> {
     const headerKey =
       typeof req.headers['x-aegis-key'] === 'string' ? req.headers['x-aegis-key'].trim() : '';
     const authHeader =
@@ -426,14 +395,12 @@ export class AuthService {
       return this.authenticateApiKey(req, rawApiKey, options.requiredScope);
     }
 
-    // 2. Check User Session (Bearer JWT/HMAC or signed HttpOnly Cookie)
     const cookieToken = req.cookies?.aegis_session ?? '';
     const sessionToken = bearerToken || cookieToken;
     if (!sessionToken) {
       throw Object.assign(new Error('Authentication required'), { statusCode: 401 });
     }
 
-    // Basic CSRF origin enforcement for cookie-authenticated state-changing calls
     if (!bearerToken && cookieToken && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
       const origin = req.headers.origin;
       const requestedWith = req.headers['x-aegis-csrf'];
@@ -450,20 +417,23 @@ export class AuthService {
       throw Object.assign(new Error('Invalid or expired session'), { statusCode: 401 });
     }
 
-    const user = this.db
-      .prepare(`SELECT id, org_id, email, role, status FROM users WHERE id = ?`)
-      .get(payload.userId) as
-      | { id: string; org_id: string | null; email: string; role: Role; status: string }
-      | undefined;
+    const user = await this.db.get<{
+      id: string;
+      org_id: string | null;
+      email: string;
+      role: Role;
+      status: string;
+    }>(`SELECT id, org_id, email, role, status FROM users WHERE id = $1`, [payload.userId]);
 
     if (!user || user.status !== 'active') {
       throw Object.assign(new Error('Account unavailable'), { statusCode: 401 });
     }
 
     if (user.org_id) {
-      const org = this.db
-        .prepare(`SELECT status FROM organizations WHERE id = ?`)
-        .get(user.org_id) as { status: string } | undefined;
+      const org = await this.db.get<{ status: string }>(
+        `SELECT status FROM organizations WHERE id = $1`,
+        [user.org_id]
+      );
       if (!org || org.status !== 'active') {
         throw Object.assign(new Error('Organization is suspended'), { statusCode: 403 });
       }
@@ -491,31 +461,28 @@ export class AuthService {
     };
   }
 
-  private authenticateApiKey(
+  private async authenticateApiKey(
     req: FastifyRequest,
     rawApiKey: string,
     requiredScope?: ApiKeyScope
-  ): AuthContext {
+  ): Promise<AuthContext> {
     const keyHash = sha256Hex(rawApiKey);
-    const keyRow = this.db
-      .prepare(
-        `SELECT k.*, o.status as org_status
-         FROM api_keys k
-         JOIN organizations o ON o.id = k.org_id
-         WHERE k.key_hash = ?`
-      )
-      .get(keyHash) as
-      | {
-          id: string;
-          org_id: string;
-          project_id: string | null;
-          signing_secret_enc: string;
-          scopes_json: string;
-          status: string;
-          expires_at: string | null;
-          org_status: string;
-        }
-      | undefined;
+    const keyRow = await this.db.get<{
+      id: string;
+      org_id: string;
+      project_id: string | null;
+      signing_secret_enc: string;
+      scopes_json: string;
+      status: string;
+      expires_at: string | null;
+      org_status: string;
+    }>(
+      `SELECT k.*, o.status as org_status
+       FROM api_keys k
+       JOIN organizations o ON o.id = k.org_id
+       WHERE k.key_hash = $1`,
+      [keyHash]
+    );
 
     if (!keyRow || keyRow.status !== 'active' || keyRow.org_status !== 'active') {
       throw Object.assign(new Error('Invalid, revoked, or suspended API key'), { statusCode: 401 });
@@ -525,7 +492,6 @@ export class AuthService {
       throw Object.assign(new Error('API key expired'), { statusCode: 401 });
     }
 
-    // Optional / enforced HMAC request signing + replay protection
     const sigHeader = req.headers['x-aegis-signature'];
     const tsHeader = req.headers['x-aegis-timestamp'];
     const nonceHeader = req.headers['x-aegis-nonce'];
@@ -545,9 +511,10 @@ export class AuthService {
       }
 
       const nonceKey = `${keyRow.id}:${nonceHeader}`;
-      const existingNonce = this.db
-        .prepare(`SELECT nonce_key FROM replay_nonces WHERE nonce_key = ?`)
-        .get(nonceKey);
+      const existingNonce = await this.db.get<{ nonce_key: string }>(
+        `SELECT nonce_key FROM replay_nonces WHERE nonce_key = $1`,
+        [nonceKey]
+      );
       if (existingNonce) {
         throw Object.assign(new Error('Replayed request nonce detected'), { statusCode: 401 });
       }
@@ -567,11 +534,11 @@ export class AuthService {
         throw Object.assign(new Error('Invalid HMAC request signature'), { statusCode: 401 });
       }
 
-      this.db
-        .prepare(`INSERT INTO replay_nonces (nonce_key, expires_at) VALUES (?, ?)`)
-        .run(nonceKey, Date.now() + 360_000);
-      // Opportunistic cleanup of expired nonces
-      this.db.prepare(`DELETE FROM replay_nonces WHERE expires_at < ?`).run(Date.now());
+      await this.db.run(
+        `INSERT INTO replay_nonces (nonce_key, expires_at) VALUES ($1, $2) ON CONFLICT (nonce_key) DO NOTHING`,
+        [nonceKey, Date.now() + 360_000]
+      );
+      await this.db.run(`DELETE FROM replay_nonces WHERE expires_at < $1`, [Date.now()]);
     }
 
     const scopes = JSON.parse(keyRow.scopes_json) as ApiKeyScope[];
@@ -581,9 +548,10 @@ export class AuthService {
       });
     }
 
-    this.db
-      .prepare(`UPDATE api_keys SET last_used_at = ? WHERE id = ?`)
-      .run(new Date().toISOString(), keyRow.id);
+    await this.db.run(`UPDATE api_keys SET last_used_at = $1 WHERE id = $2`, [
+      new Date().toISOString(),
+      keyRow.id,
+    ]);
 
     return {
       kind: 'api_key',
@@ -615,8 +583,8 @@ export class AuthService {
     throw Object.assign(new Error(`Missing required scope: ${scope}`), { statusCode: 403 });
   }
 
-  requirePlatformOwner(req: FastifyRequest): AuthContext {
-    const auth = this.authenticateRequest(req, {
+  async requirePlatformOwner(req: FastifyRequest): Promise<AuthContext> {
+    const auth = await this.authenticateRequest(req, {
       allowPlatformOwner: true,
       requireOrg: false,
     });

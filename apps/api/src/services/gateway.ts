@@ -1,4 +1,3 @@
-import type { DatabaseSync } from 'node:sqlite';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type {
   GatewayInspectionResult,
@@ -6,6 +5,7 @@ import type {
   PolicyDecision,
 } from '@aegis/shared';
 import type { AegisConfig } from '../config.js';
+import type { AegisDatabase } from '../db/database.js';
 import { generateId, hmacSha256Hex } from '../lib/crypto.js';
 import { securityEventBus } from '../lib/events-bus.js';
 import { validateOutboundUrl } from '../lib/ssrf.js';
@@ -49,7 +49,7 @@ export interface InspectInput {
 
 export class SecurityGatewayService {
   constructor(
-    private readonly db: DatabaseSync,
+    private readonly db: AegisDatabase,
     private readonly config: AegisConfig,
     private readonly detection: DetectionEngine,
     private readonly policy: PolicyAndProtectionService,
@@ -97,17 +97,13 @@ export class SecurityGatewayService {
   ): Promise<GatewayInspectionResult> {
     const start = performance.now();
 
-    const project = this.db
-      .prepare(`SELECT * FROM projects WHERE id = ? AND org_id = ?`)
-      .get(input.projectId, input.orgId) as
-      | {
-          id: string;
-          name: string;
-          inspect_responses: number;
-          registered_routes_json: string;
-          trusted_proxy_cidrs_json: string;
-        }
-      | undefined;
+    const project = await this.db.get<{
+      id: string;
+      name: string;
+      inspect_responses: number;
+      registered_routes_json: string;
+      trusted_proxy_cidrs_json: string;
+    }>(`SELECT * FROM projects WHERE id = $1 AND org_id = $2`, [input.projectId, input.orgId]);
 
     if (!project) {
       throw Object.assign(new Error('Project not found in organization'), { statusCode: 404 });
@@ -193,16 +189,14 @@ export class SecurityGatewayService {
           : JSON.stringify(input.responsePayload)
         : undefined;
 
-    this.db
-      .prepare(
-        `INSERT INTO security_events (
-          id, org_id, project_id, asset_id, source_type, domain, service_name,
-          actor_id, actor_type, session_id, source_ip, resource_id, trace_id,
-          method, path, status_code, action, outcome, raw_summary, attributes_json,
-          prompt_injection_sanitized, timestamp, ingested_at
-        ) VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`
-      )
-      .run(
+    await this.db.run(
+      `INSERT INTO security_events (
+        id, org_id, project_id, asset_id, source_type, domain, service_name,
+        actor_id, actor_type, session_id, source_ip, resource_id, trace_id,
+        method, path, status_code, action, outcome, raw_summary, attributes_json,
+        prompt_injection_sanitized, timestamp, ingested_at
+      ) VALUES ($1, $2, $3, NULL, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, 0, $20, $21)`,
+      [
         event.id,
         event.orgId,
         event.projectId,
@@ -223,17 +217,18 @@ export class SecurityGatewayService {
         event.rawSummary,
         JSON.stringify(event.attributes),
         event.timestamp,
-        event.ingestedAt
-      );
+        event.ingestedAt,
+      ]
+    );
 
-    const findings = this.detection.analyzeEvent(event, {
+    const findings = await this.detection.analyzeEvent(event, {
       registeredRoutes,
-      inspectResponses: project.inspect_responses === 1,
+      inspectResponses: Number(project.inspect_responses) === 1,
       responseBodyText: responseText,
       responseStatusCode: input.responseStatusCode,
     });
 
-    const evalResult = this.policy.evaluateGatewayDecision({
+    const evalResult = await this.policy.evaluateGatewayDecision({
       orgId: input.orgId,
       projectId: input.projectId,
       findings,
@@ -254,9 +249,10 @@ export class SecurityGatewayService {
             ? 'challenged'
             : 'blocked';
 
-    this.db
-      .prepare(`UPDATE security_events SET outcome = ? WHERE id = ?`)
-      .run(finalOutcome, event.id);
+    await this.db.run(`UPDATE security_events SET outcome = $1 WHERE id = $2`, [
+      finalOutcome,
+      event.id,
+    ]);
     event.outcome = finalOutcome;
 
     const riskScore = Math.min(
@@ -270,15 +266,13 @@ export class SecurityGatewayService {
 
     const latencyMs = Math.round((performance.now() - start) * 100) / 100;
 
-    this.db
-      .prepare(
-        `INSERT INTO gateway_requests (
-          id, org_id, project_id, method, path, source_ip, actor_id, session_id, user_agent,
-          decision, simulated_decision, operating_mode, risk_score, reasons_json,
-          spoofed_headers_json, response_status, response_redacted, latency_ms, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`
-      )
-      .run(
+    await this.db.run(
+      `INSERT INTO gateway_requests (
+        id, org_id, project_id, method, path, source_ip, actor_id, session_id, user_agent,
+        decision, simulated_decision, operating_mode, risk_score, reasons_json,
+        spoofed_headers_json, response_status, response_redacted, latency_ms, created_at
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, 0, $17, $18)`,
+      [
         requestId,
         input.orgId,
         input.projectId,
@@ -296,8 +290,9 @@ export class SecurityGatewayService {
         JSON.stringify(spoofedHeadersStripped),
         input.responseStatusCode ?? null,
         latencyMs,
-        now
-      );
+        now,
+      ]
+    );
 
     // Build signed X-Aegis-Context so customer backend can verify proxy authenticity
     const contextPayload = {
@@ -337,10 +332,10 @@ export class SecurityGatewayService {
       if (options.syncAnalyze) {
         await this.analyst.investigateFindings({ event, findings });
       } else {
-        this.queue.enqueue(input.orgId, 'investigate_event', { event, findings });
+        await this.queue.enqueue(input.orgId, 'investigate_event', { event, findings });
       }
     } else {
-      this.queue.enqueue(input.orgId, 'investigate_event', { event, findings: [] });
+      await this.queue.enqueue(input.orgId, 'investigate_event', { event, findings: [] });
     }
 
     return {
@@ -368,18 +363,14 @@ export class SecurityGatewayService {
     apiKeyOrgId?: string | null;
     apiKeyId?: string | null;
   }): Promise<void> {
-    const project = this.db
-      .prepare(`SELECT * FROM projects WHERE slug = ?`)
-      .get(params.projectSlug) as
-      | {
-          id: string;
-          org_id: string;
-          name: string;
-          slug: string;
-          upstream_url: string | null;
-          inspect_responses: number;
-        }
-      | undefined;
+    const project = await this.db.get<{
+      id: string;
+      org_id: string;
+      name: string;
+      slug: string;
+      upstream_url: string | null;
+      inspect_responses: number;
+    }>(`SELECT * FROM projects WHERE slug = $1`, [params.projectSlug]);
 
     if (!project) {
       params.reply.code(404).send({ error: 'Gateway project route not found' });
@@ -397,7 +388,7 @@ export class SecurityGatewayService {
       return;
     }
 
-    const settings = this.policy.getEffectiveSettings(project.org_id, project.id);
+    const settings = await this.policy.getEffectiveSettings(project.org_id, project.id);
 
     // SSRF Validation on configured upstream URL
     const ssrfCheck = await validateOutboundUrl(project.upstream_url, {
@@ -532,7 +523,7 @@ export class SecurityGatewayService {
       let finalBody = rawText;
       let responseRedacted = false;
 
-      if (project.inspect_responses === 1) {
+      if (Number(project.inspect_responses) === 1) {
         const secretCheck = redactSecrets(rawText);
         if (secretCheck.foundLabels.length > 0) {
           finalBody = secretCheck.redacted;
@@ -564,16 +555,14 @@ export class SecurityGatewayService {
             timestamp: new Date().toISOString(),
             ingestedAt: new Date().toISOString(),
           };
-          this.db
-            .prepare(
-              `INSERT INTO security_events (
-                id, org_id, project_id, asset_id, source_type, domain, service_name,
-                actor_id, actor_type, session_id, source_ip, resource_id, trace_id,
-                method, path, status_code, action, outcome, raw_summary, attributes_json,
-                prompt_injection_sanitized, timestamp, ingested_at
-              ) VALUES (?, ?, ?, NULL, ?, ?, ?, NULL, 'service', NULL, ?, ?, ?, ?, ?, ?, ?, 'blocked', ?, ?, 0, ?, ?)`
-            )
-            .run(
+          await this.db.run(
+            `INSERT INTO security_events (
+              id, org_id, project_id, asset_id, source_type, domain, service_name,
+              actor_id, actor_type, session_id, source_ip, resource_id, trace_id,
+              method, path, status_code, action, outcome, raw_summary, attributes_json,
+              prompt_injection_sanitized, timestamp, ingested_at
+            ) VALUES ($1, $2, $3, NULL, $4, $5, $6, NULL, 'service', NULL, $7, $8, $9, $10, $11, $12, $13, 'blocked', $14, $15, 0, $16, $17)`,
+            [
               respEvent.id,
               respEvent.orgId,
               respEvent.projectId,
@@ -590,10 +579,11 @@ export class SecurityGatewayService {
               respEvent.rawSummary,
               JSON.stringify(respEvent.attributes),
               respEvent.timestamp,
-              respEvent.ingestedAt
-            );
+              respEvent.ingestedAt,
+            ]
+          );
 
-          const respFindings = this.detection.analyzeEvent(respEvent, {
+          const respFindings = await this.detection.analyzeEvent(respEvent, {
             inspectResponses: true,
             responseBodyText: rawText,
             responseStatusCode: upstreamRes.status,
@@ -602,12 +592,13 @@ export class SecurityGatewayService {
         }
       }
 
-      this.db
-        .prepare(`UPDATE gateway_requests SET response_status = ?, response_redacted = ? WHERE id = ?`)
-        .run(upstreamRes.status, responseRedacted ? 1 : 0, inspection.requestId);
+      await this.db.run(
+        `UPDATE gateway_requests SET response_status = $1, response_redacted = $2 WHERE id = $3`,
+        [upstreamRes.status, responseRedacted ? 1 : 0, inspection.requestId]
+      );
 
       // Apply active virtual patches (live inline security fixes!) on proxied HTTP responses
-      const virtualPatches = this.policy.getActiveVirtualPatches(project.org_id);
+      const virtualPatches = await this.policy.getActiveVirtualPatches(project.org_id);
       const upstreamHdrObj: Record<string, string> = {};
       upstreamRes.headers.forEach((v, k) => {
         upstreamHdrObj[k.toLowerCase()] = v;
@@ -662,10 +653,11 @@ export class SecurityGatewayService {
     }
   }
 
-  listRequests(orgId: string, limit = 100) {
-    const rows = this.db
-      .prepare(`SELECT * FROM gateway_requests WHERE org_id = ? ORDER BY created_at DESC LIMIT ?`)
-      .all(orgId, limit) as Array<Record<string, unknown>>;
+  async listRequests(orgId: string, limit = 100) {
+    const rows = await this.db.all<Record<string, unknown>>(
+      `SELECT * FROM gateway_requests WHERE org_id = $1 ORDER BY created_at DESC LIMIT $2`,
+      [orgId, limit]
+    );
     return rows.map((r) => ({
       ...r,
       reasons: JSON.parse(String(r.reasons_json ?? '[]')),

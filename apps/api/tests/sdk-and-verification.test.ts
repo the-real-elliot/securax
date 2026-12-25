@@ -10,7 +10,8 @@ describe('AEGIS SDK End-to-End Live HTTP + Fix Verification', () => {
 
   beforeAll(async () => {
     const built = await buildApp({
-      dbPath: ':memory:',
+      databaseUrl: null,
+      pgDataDir: 'memory://',
       nodeEnv: 'test',
       allowLocalUpstreams: true,
     });

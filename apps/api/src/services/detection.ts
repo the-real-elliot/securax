@@ -1,4 +1,4 @@
-import type { DatabaseSync } from 'node:sqlite';
+import type { AegisDatabase } from '../db/database.js';
 import type {
   DetectionFinding,
   NormalizedSecurityEvent,
@@ -82,20 +82,20 @@ export function detectPromptInjectionMarkers(text: string): boolean {
 }
 
 export class DetectionEngine {
-  constructor(private readonly db: DatabaseSync) {}
+  constructor(private readonly db: AegisDatabase) {}
 
-  analyzeEvent(
+  async analyzeEvent(
     event: NormalizedSecurityEvent,
     context: DetectionContext = {}
-  ): DetectionFinding[] {
+  ): Promise<DetectionFinding[]> {
     const matches: RuleMatch[] = [];
     const serialized = this.flattenForInspection(event);
 
     // 1. WEBSITE & HTTP INJECTION / VULNERABILITY RULES
-    this.runWebsiteDetections(event, serialized, matches);
+    await this.runWebsiteDetections(event, serialized, matches);
 
     // 2. API SECURITY DETECTIONS (BOLA, BFLA, GraphQL, Webhooks, Shadow API, Abuse)
-    this.runApiDetections(event, serialized, context, matches);
+    await this.runApiDetections(event, serialized, context, matches);
 
     // 3. BACKEND & SECRETS DETECTIONS
     this.runBackendDetections(event, serialized, context, matches);
@@ -147,32 +147,31 @@ export class DetectionEngine {
       detectedAt: now,
     }));
 
-    const insert = this.db.prepare(`
-      INSERT INTO detection_findings (
-        id, org_id, project_id, event_id, domain, rule_id, category, title,
-        severity, confidence, mitre_tactic, owasp_category, evidence_json,
-        recommended_decision, recommended_action, detected_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `);
-
     for (const f of findings) {
-      insert.run(
-        f.id,
-        f.orgId,
-        f.projectId,
-        f.eventId,
-        f.domain,
-        f.ruleId,
-        f.category,
-        f.title,
-        f.severity,
-        f.confidence,
-        f.mitreTactic,
-        f.owaspCategory,
-        JSON.stringify(f.evidence),
-        f.recommendedDecision,
-        f.recommendedAction,
-        f.detectedAt
+      await this.db.run(
+        `INSERT INTO detection_findings (
+          id, org_id, project_id, event_id, domain, rule_id, category, title,
+          severity, confidence, mitre_tactic, owasp_category, evidence_json,
+          recommended_decision, recommended_action, detected_at
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
+        [
+          f.id,
+          f.orgId,
+          f.projectId,
+          f.eventId,
+          f.domain,
+          f.ruleId,
+          f.category,
+          f.title,
+          f.severity,
+          f.confidence,
+          f.mitreTactic,
+          f.owaspCategory,
+          JSON.stringify(f.evidence),
+          f.recommendedDecision,
+          f.recommendedAction,
+          f.detectedAt,
+        ]
       );
     }
 
@@ -195,11 +194,11 @@ export class DetectionEngine {
     return raw;
   }
 
-  private runWebsiteDetections(
+  private async runWebsiteDetections(
     event: NormalizedSecurityEvent,
     text: string,
     matches: RuleMatch[]
-  ): void {
+  ): Promise<void> {
     const isNonHttpDomain =
       event.domain === 'database' || event.domain === 'cloud' || event.domain === 'ai_agent';
 
@@ -421,13 +420,13 @@ export class DetectionEngine {
       event.sourceIp
     ) {
       const since = new Date(Date.now() - 5 * 60_000).toISOString();
-      const row = this.db
-        .prepare(
-          `SELECT COUNT(*) as cnt FROM security_events
-           WHERE org_id = ? AND source_ip = ? AND outcome = 'failure' AND timestamp >= ?`
-        )
-        .get(event.orgId, event.sourceIp, since) as { cnt: number };
-      if (row.cnt >= 5) {
+      const row = await this.db.get<{ cnt: number }>(
+        `SELECT COUNT(*)::int as cnt FROM security_events
+         WHERE org_id = $1 AND source_ip = $2 AND outcome = 'failure' AND timestamp >= $3`,
+        [event.orgId, event.sourceIp, since]
+      );
+      const cnt = row?.cnt ?? 0;
+      if (cnt >= 5) {
         matches.push({
           ruleId: 'WEB_AUTH_BRUTEFORCE',
           domain: 'website',
@@ -439,7 +438,7 @@ export class DetectionEngine {
           owaspCategory: 'OWASP A07:2021 Identification and Authentication Failures',
           recommendedDecision: 'BLOCK',
           recommendedAction: 'block_ip',
-          evidence: { sourceIp: event.sourceIp, recentFailures5m: row.cnt },
+          evidence: { sourceIp: event.sourceIp, recentFailures5m: cnt },
         });
       }
     }
@@ -447,12 +446,11 @@ export class DetectionEngine {
     // Session anomalies (same sessionId seen from distinct IPs in 10 minutes)
     if (event.sessionId && event.sourceIp) {
       const since = new Date(Date.now() - 10 * 60_000).toISOString();
-      const ips = this.db
-        .prepare(
-          `SELECT DISTINCT source_ip FROM security_events
-           WHERE org_id = ? AND session_id = ? AND source_ip IS NOT NULL AND timestamp >= ?`
-        )
-        .all(event.orgId, event.sessionId, since) as Array<{ source_ip: string }>;
+      const ips = await this.db.all<{ source_ip: string }>(
+        `SELECT DISTINCT source_ip FROM security_events
+         WHERE org_id = $1 AND session_id = $2 AND source_ip IS NOT NULL AND timestamp >= $3`,
+        [event.orgId, event.sessionId, since]
+      );
       if (ips.some((r) => r.source_ip !== event.sourceIp)) {
         matches.push({
           ruleId: 'WEB_SESSION_HIJACK_001',
@@ -475,12 +473,12 @@ export class DetectionEngine {
     }
   }
 
-  private runApiDetections(
+  private async runApiDetections(
     event: NormalizedSecurityEvent,
     text: string,
     context: DetectionContext,
     matches: RuleMatch[]
-  ): void {
+  ): Promise<void> {
     const path = event.path ?? '';
     const headers = (event.attributes.headers ?? {}) as Record<string, string>;
     const ua = String(event.attributes.userAgent ?? headers['user-agent'] ?? '');
@@ -570,12 +568,11 @@ export class DetectionEngine {
       const prefix = path.replace(/\/[a-zA-Z0-9_-]+$/, '');
       const since = new Date(Date.now() - 2 * 60_000).toISOString();
       const actorKey = event.actorId ?? event.sourceIp ?? 'unknown';
-      const rows = this.db
-        .prepare(
-          `SELECT DISTINCT path FROM security_events
-           WHERE org_id = ? AND (actor_id = ? OR source_ip = ?) AND path LIKE ? AND timestamp >= ?`
-        )
-        .all(event.orgId, actorKey, actorKey, `${prefix}/%`, since) as Array<{ path: string }>;
+      const rows = await this.db.all<{ path: string }>(
+        `SELECT DISTINCT path FROM security_events
+         WHERE org_id = $1 AND (actor_id = $2 OR source_ip = $3) AND path LIKE $4 AND timestamp >= $5`,
+        [event.orgId, actorKey, actorKey, `${prefix}/%`, since]
+      );
       if (rows.length >= 6) {
         matches.push({
           ruleId: 'API_BOLA_ENUM_001',

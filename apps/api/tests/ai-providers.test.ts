@@ -51,7 +51,8 @@ describe('Universal Multi-Provider AI API Key Engine (OpenAI / Claude / Gemini /
     mockLlmBaseUrl = `http://127.0.0.1:${addr.port}/v1`;
 
     const built = await buildApp({
-      dbPath: ':memory:',
+      databaseUrl: null,
+      pgDataDir: 'memory://',
       nodeEnv: 'test',
       allowLocalUpstreams: true,
     });

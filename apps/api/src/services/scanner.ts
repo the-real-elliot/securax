@@ -1,6 +1,6 @@
-import type { DatabaseSync } from 'node:sqlite';
 import type { SecurityDomain, Severity, VulnerabilityScanRecord } from '@aegis/shared';
 import type { AegisConfig } from '../config.js';
+import type { AegisDatabase } from '../db/database.js';
 import { generateId } from '../lib/crypto.js';
 import { securityEventBus } from '../lib/events-bus.js';
 import { validateOutboundUrl } from '../lib/ssrf.js';
@@ -8,7 +8,7 @@ import type { IngestTelemetryItemInput, TelemetryService } from './telemetry.js'
 
 export class VulnerabilityScannerService {
   constructor(
-    private readonly db: DatabaseSync,
+    private readonly db: AegisDatabase,
     private readonly config: AegisConfig,
     private readonly telemetry: TelemetryService
   ) {}
@@ -22,15 +22,16 @@ export class VulnerabilityScannerService {
     includeInfraAndLogAudit?: boolean;
   }): Promise<VulnerabilityScanRecord> {
     const startedAt = new Date().toISOString();
-    const projectId = this.telemetry.resolveProjectId(params.orgId, params.projectId);
-    const project = this.db
-      .prepare(`SELECT id, name, slug, upstream_url FROM projects WHERE id = ? AND org_id = ?`)
-      .get(projectId, params.orgId) as {
+    const projectId = await this.telemetry.resolveProjectId(params.orgId, params.projectId);
+    const project = (await this.db.get<{
       id: string;
       name: string;
       slug: string;
       upstream_url: string | null;
-    };
+    }>(`SELECT id, name, slug, upstream_url FROM projects WHERE id = $1 AND org_id = $2`, [
+      projectId,
+      params.orgId,
+    ]))!;
 
     const effectiveUrl = params.targetUrl ?? project.upstream_url;
     const eventsToIngest: IngestTelemetryItemInput[] = [];
@@ -207,16 +208,14 @@ export class VulnerabilityScannerService {
 
     // 2. Infrastructure Asset & Metadata Configuration Audit (Database, Cloud, CDN, AI Agents)
     if (params.includeInfraAndLogAudit ?? true) {
-      const assets = this.db
-        .prepare(`SELECT * FROM assets WHERE org_id = ? AND project_id = ?`)
-        .all(params.orgId, projectId) as Array<{
+      const assets = await this.db.all<{
         id: string;
         name: string;
         domain: SecurityDomain;
         asset_type: string;
         identifier: string;
         metadata_json: string;
-      }>;
+      }>(`SELECT * FROM assets WHERE org_id = $1 AND project_id = $2`, [params.orgId, projectId]);
 
       for (const asset of assets) {
         checksExecuted += 1;
@@ -293,15 +292,13 @@ export class VulnerabilityScannerService {
     const completedAt = new Date().toISOString();
     const scanId = generateId('scn');
 
-    this.db
-      .prepare(
-        `INSERT INTO vulnerability_scans (
-          id, org_id, project_id, target_url, scan_mode, checks_executed,
-          vulnerabilities_found, auto_fixed_count, findings_summary_json,
-          status, started_at, completed_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, 'completed', ?, ?)`
-      )
-      .run(
+    await this.db.run(
+      `INSERT INTO vulnerability_scans (
+        id, org_id, project_id, target_url, scan_mode, checks_executed,
+        vulnerabilities_found, auto_fixed_count, findings_summary_json,
+        status, started_at, completed_at
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, 0, $8, 'completed', $9, $10)`,
+      [
         scanId,
         params.orgId,
         projectId,
@@ -311,8 +308,9 @@ export class VulnerabilityScannerService {
         vulnerabilitiesFound,
         JSON.stringify(findingsSummary),
         startedAt,
-        completedAt
-      );
+        completedAt,
+      ]
+    );
 
     const record: VulnerabilityScanRecord = {
       id: scanId,
@@ -340,10 +338,11 @@ export class VulnerabilityScannerService {
     return record;
   }
 
-  listScans(orgId: string, limit = 40): VulnerabilityScanRecord[] {
-    const rows = this.db
-      .prepare(`SELECT * FROM vulnerability_scans WHERE org_id = ? ORDER BY completed_at DESC LIMIT ?`)
-      .all(orgId, limit) as Array<Record<string, unknown>>;
+  async listScans(orgId: string, limit = 40): Promise<VulnerabilityScanRecord[]> {
+    const rows = await this.db.all<Record<string, unknown>>(
+      `SELECT * FROM vulnerability_scans WHERE org_id = $1 ORDER BY completed_at DESC LIMIT $2`,
+      [orgId, limit]
+    );
     return rows.map((r) => ({
       id: String(r.id),
       orgId: String(r.org_id),

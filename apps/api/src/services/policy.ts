@@ -1,4 +1,3 @@
-import type { DatabaseSync } from 'node:sqlite';
 import type {
   DetectionFinding,
   FixPatchSuggestion,
@@ -9,6 +8,7 @@ import type {
   SecurityPolicyRule,
   Severity,
 } from '@aegis/shared';
+import type { AegisDatabase } from '../db/database.js';
 import { generateId } from '../lib/crypto.js';
 import { securityEventBus } from '../lib/events-bus.js';
 import type { AuditService } from './audit.js';
@@ -38,21 +38,27 @@ export class PolicyAndProtectionService {
   private readonly rateBuckets = new Map<string, RateBucket>();
 
   constructor(
-    private readonly db: DatabaseSync,
+    private readonly db: AegisDatabase,
     private readonly audit: AuditService,
     private readonly scoring: RiskScoringService
   ) {}
 
-  getEffectiveSettings(orgId: string, projectId?: string | null): {
+  async getEffectiveSettings(
+    orgId: string,
+    projectId?: string | null
+  ): Promise<{
     operatingMode: OperatingMode;
     failMode: 'fail_open' | 'fail_closed';
     emergencyShutdown: boolean;
-  } {
-    const org = this.db
-      .prepare(`SELECT operating_mode, fail_mode, emergency_shutdown FROM organizations WHERE id = ?`)
-      .get(orgId) as
-      | { operating_mode: OperatingMode; fail_mode: 'fail_open' | 'fail_closed'; emergency_shutdown: number }
-      | undefined;
+  }> {
+    const org = await this.db.get<{
+      operating_mode: OperatingMode;
+      fail_mode: 'fail_open' | 'fail_closed';
+      emergency_shutdown: number;
+    }>(
+      `SELECT operating_mode, fail_mode, emergency_shutdown FROM organizations WHERE id = $1`,
+      [orgId]
+    );
     if (!org) {
       throw Object.assign(new Error('Organization not found'), { statusCode: 404 });
     }
@@ -61,11 +67,13 @@ export class PolicyAndProtectionService {
     let failMode = org.fail_mode;
 
     if (projectId) {
-      const proj = this.db
-        .prepare(`SELECT operating_mode, fail_mode FROM projects WHERE id = ? AND org_id = ?`)
-        .get(projectId, orgId) as
-        | { operating_mode: OperatingMode | null; fail_mode: 'fail_open' | 'fail_closed' | null }
-        | undefined;
+      const proj = await this.db.get<{
+        operating_mode: OperatingMode | null;
+        fail_mode: 'fail_open' | 'fail_closed' | null;
+      }>(`SELECT operating_mode, fail_mode FROM projects WHERE id = $1 AND org_id = $2`, [
+        projectId,
+        orgId,
+      ]);
       if (proj?.operating_mode) operatingMode = proj.operating_mode;
       if (proj?.fail_mode) failMode = proj.fail_mode;
     }
@@ -73,14 +81,15 @@ export class PolicyAndProtectionService {
     return {
       operatingMode,
       failMode,
-      emergencyShutdown: org.emergency_shutdown === 1,
+      emergencyShutdown: Number(org.emergency_shutdown) === 1,
     };
   }
 
-  listPolicies(orgId: string): SecurityPolicyRule[] {
-    const rows = this.db
-      .prepare(`SELECT * FROM security_policies WHERE org_id = ? ORDER BY priority ASC, created_at DESC`)
-      .all(orgId) as Array<Record<string, unknown>>;
+  async listPolicies(orgId: string): Promise<SecurityPolicyRule[]> {
+    const rows = await this.db.all<Record<string, unknown>>(
+      `SELECT * FROM security_policies WHERE org_id = $1 ORDER BY priority ASC, created_at DESC`,
+      [orgId]
+    );
     return rows.map((r) => ({
       id: String(r.id),
       orgId: String(r.org_id),
@@ -98,7 +107,7 @@ export class PolicyAndProtectionService {
     }));
   }
 
-  checkActiveRestrictions(params: {
+  async checkActiveRestrictions(params: {
     orgId: string;
     sourceIp?: string | null;
     actorId?: string | null;
@@ -106,28 +115,35 @@ export class PolicyAndProtectionService {
     apiKeyId?: string | null;
     toolName?: string | null;
     path?: string | null;
-  }): { restricted: boolean; decision: PolicyDecision; reason: string } | null {
+  }): Promise<{ restricted: boolean; decision: PolicyDecision; reason: string } | null> {
     const nowIso = new Date().toISOString();
-    const active = this.db
-      .prepare(
-        `SELECT * FROM active_restrictions
-         WHERE org_id = ? AND active = 1 AND (expires_at IS NULL OR expires_at > ?)`
-      )
-      .all(params.orgId, nowIso) as Array<{
+    const active = await this.db.all<{
       id: string;
       restriction_type: string;
       target: string;
       reason: string;
-    }>;
+    }>(
+      `SELECT * FROM active_restrictions
+       WHERE org_id = $1 AND active = 1 AND (expires_at IS NULL OR expires_at > $2)`,
+      [params.orgId, nowIso]
+    );
 
     for (const r of active) {
       if (r.restriction_type === 'block_ip' && params.sourceIp && r.target === params.sourceIp) {
         return { restricted: true, decision: 'BLOCK', reason: `Active IP block (${r.reason})` };
       }
-      if (r.restriction_type === 'suspend_session' && params.sessionId && r.target === params.sessionId) {
+      if (
+        r.restriction_type === 'suspend_session' &&
+        params.sessionId &&
+        r.target === params.sessionId
+      ) {
         return { restricted: true, decision: 'BLOCK', reason: `Suspended session (${r.reason})` };
       }
-      if (r.restriction_type === 'restrict_api_key' && params.apiKeyId && r.target === params.apiKeyId) {
+      if (
+        r.restriction_type === 'restrict_api_key' &&
+        params.apiKeyId &&
+        r.target === params.apiKeyId
+      ) {
         return { restricted: true, decision: 'BLOCK', reason: `Restricted API key (${r.reason})` };
       }
       if (
@@ -146,7 +162,11 @@ export class PolicyAndProtectionService {
         ((params.actorId && r.target === params.actorId) ||
           (params.sourceIp && r.target === params.sourceIp))
       ) {
-        return { restricted: true, decision: 'THROTTLE', reason: `Adaptive actor throttle (${r.reason})` };
+        return {
+          restricted: true,
+          decision: 'THROTTLE',
+          reason: `Adaptive actor throttle (${r.reason})`,
+        };
       }
       if (
         (r.restriction_type === 'block_route_pattern' ||
@@ -165,19 +185,18 @@ export class PolicyAndProtectionService {
     return null;
   }
 
-  getActiveVirtualPatches(orgId: string): {
+  async getActiveVirtualPatches(orgId: string): Promise<{
     enforceSecurityHeaders: boolean;
     sanitizeCors: boolean;
     enforceCdnOriginLock: boolean;
-  } {
+  }> {
     const nowIso = new Date().toISOString();
-    const rows = this.db
-      .prepare(
-        `SELECT restriction_type FROM active_restrictions
-         WHERE org_id = ? AND active = 1 AND (expires_at IS NULL OR expires_at > ?)
-           AND restriction_type IN ('enforce_security_headers', 'sanitize_cors', 'enforce_cdn_origin_lock')`
-      )
-      .all(orgId, nowIso) as Array<{ restriction_type: string }>;
+    const rows = await this.db.all<{ restriction_type: string }>(
+      `SELECT restriction_type FROM active_restrictions
+       WHERE org_id = $1 AND active = 1 AND (expires_at IS NULL OR expires_at > $2)
+         AND restriction_type IN ('enforce_security_headers', 'sanitize_cors', 'enforce_cdn_origin_lock')`,
+      [orgId, nowIso]
+    );
 
     const set = new Set(rows.map((r) => r.restriction_type));
     return {
@@ -217,7 +236,7 @@ export class PolicyAndProtectionService {
     };
   }
 
-  evaluateGatewayDecision(params: {
+  async evaluateGatewayDecision(params: {
     orgId: string;
     projectId: string;
     findings: DetectionFinding[];
@@ -227,18 +246,17 @@ export class PolicyAndProtectionService {
     apiKeyId?: string | null;
     toolName?: string | null;
     path: string;
-  }): {
+  }): Promise<{
     decision: PolicyDecision;
     simulatedDecision: PolicyDecision;
     operatingMode: OperatingMode;
     reasons: string[];
     rateLimitRemaining: number;
     rateLimitResetMs: number;
-  } {
-    const settings = this.getEffectiveSettings(params.orgId, params.projectId);
+  }> {
+    const settings = await this.getEffectiveSettings(params.orgId, params.projectId);
     const reasons: string[] = [];
 
-    // Emergency shutdown forces lockdown / safe denial on gateway traffic
     if (settings.emergencyShutdown) {
       return {
         decision: 'BLOCK',
@@ -258,8 +276,7 @@ export class PolicyAndProtectionService {
       }
     };
 
-    // 1. Check active restrictions (e.g. blocked IP, restricted AI tool, suspended session)
-    const activeHit = this.checkActiveRestrictions({
+    const activeHit = await this.checkActiveRestrictions({
       orgId: params.orgId,
       sourceIp: params.sourceIp,
       actorId: params.actorId,
@@ -272,8 +289,7 @@ export class PolicyAndProtectionService {
       elevate(activeHit.decision, activeHit.reason);
     }
 
-    // 2. Adaptive rate limit (tightens when suspicious findings exist)
-    const policies = this.listPolicies(params.orgId).filter(
+    const policies = (await this.listPolicies(params.orgId)).filter(
       (p) => p.enabled && (!p.projectId || p.projectId === params.projectId)
     );
     const ratePolicy = policies.find((p) => p.conditionType === 'rate_limit');
@@ -292,7 +308,6 @@ export class PolicyAndProtectionService {
       );
     }
 
-    // 3. Evaluate findings against custom policies + built-in finding severity rules
     for (const f of params.findings) {
       const matchingPolicies = policies.filter(
         (p) => p.domain === 'all' || p.domain === f.domain
@@ -324,10 +339,6 @@ export class PolicyAndProtectionService {
       elevate(finalForFinding, `${f.title} [${f.severity.toUpperCase()}]`);
     }
 
-    // Apply Operating Mode semantics:
-    // - OBSERVE: never enforces block/throttle on live flow (records simulatedDecision only), EXCEPT emergency shutdown already handled above.
-    // - ASSIST: enforces active manual restrictions and pauses high-risk actions via REQUIRE_APPROVAL / BLOCK for explicit critical injections.
-    // - AUTONOMOUS: enforces the full simulatedDecision immediately!
     const simDecision = simulatedDecision as PolicyDecision;
     let actualDecision: PolicyDecision = simDecision;
     if (settings.operatingMode === 'OBSERVE') {
@@ -349,7 +360,7 @@ export class PolicyAndProtectionService {
     };
   }
 
-  executeOrQueueRemediation(params: {
+  async executeOrQueueRemediation(params: {
     orgId: string;
     projectId: string;
     incidentId: string;
@@ -361,8 +372,8 @@ export class PolicyAndProtectionService {
     targetParams?: Record<string, unknown>;
     fixPatch?: FixPatchSuggestion | null;
     actorEmail?: string | null;
-  }): RemediationTask {
-    const settings = this.getEffectiveSettings(params.orgId, params.projectId);
+  }): Promise<RemediationTask> {
+    const settings = await this.getEffectiveSettings(params.orgId, params.projectId);
     const now = new Date().toISOString();
     const id = generateId('rem');
 
@@ -379,15 +390,13 @@ export class PolicyAndProtectionService {
 
     const requiresApproval = !isReversibleAutomated;
 
-    this.db
-      .prepare(
-        `INSERT INTO remediations (
-          id, org_id, project_id, incident_id, title, description, domain, action_type,
-          target, target_params_json, fix_patch_json, status, requires_approval, approved_by,
-          executed_at, rolled_back_at, verified_at, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?)`
-      )
-      .run(
+    await this.db.run(
+      `INSERT INTO remediations (
+        id, org_id, project_id, incident_id, title, description, domain, action_type,
+        target, target_params_json, fix_patch_json, status, requires_approval, approved_by,
+        executed_at, rolled_back_at, verified_at, created_at
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, NULL, NULL, $16)`,
+      [
         id,
         params.orgId,
         params.projectId,
@@ -403,11 +412,12 @@ export class PolicyAndProtectionService {
         requiresApproval ? 1 : 0,
         isReversibleAutomated ? 'autonomous-engine' : null,
         isReversibleAutomated ? now : null,
-        now
-      );
+        now,
+      ]
+    );
 
     if (isReversibleAutomated) {
-      this.activateRestriction({
+      await this.activateRestriction({
         orgId: params.orgId,
         projectId: params.projectId,
         remediationId: id,
@@ -417,11 +427,12 @@ export class PolicyAndProtectionService {
         ttlMinutes: 60,
       });
 
-      this.db
-        .prepare(`UPDATE incidents SET status = 'mitigated', updated_at = ? WHERE id = ? AND org_id = ?`)
-        .run(now, params.incidentId, params.orgId);
+      await this.db.run(
+        `UPDATE incidents SET status = 'mitigated', updated_at = $1 WHERE id = $2 AND org_id = $3`,
+        [now, params.incidentId, params.orgId]
+      );
 
-      this.audit.record({
+      await this.audit.record({
         orgId: params.orgId,
         actorEmail: 'autonomous-engine',
         actorRole: 'system',
@@ -432,14 +443,13 @@ export class PolicyAndProtectionService {
         metadata: { target: params.target, incidentId: params.incidentId },
       });
     } else if (settings.operatingMode === 'ASSIST' && params.actionType !== 'manual_patch') {
-      this.db
-        .prepare(
-          `UPDATE incidents SET status = 'awaiting_approval', updated_at = ? WHERE id = ? AND org_id = ?`
-        )
-        .run(now, params.incidentId, params.orgId);
+      await this.db.run(
+        `UPDATE incidents SET status = 'awaiting_approval', updated_at = $1 WHERE id = $2 AND org_id = $3`,
+        [now, params.incidentId, params.orgId]
+      );
     }
 
-    const task = this.getRemediation(params.orgId, id)!;
+    const task = (await this.getRemediation(params.orgId, id))!;
     securityEventBus.publish({
       type: 'remediation_updated',
       orgId: params.orgId,
@@ -450,13 +460,13 @@ export class PolicyAndProtectionService {
     return task;
   }
 
-  approveAndExecuteRemediation(
+  async approveAndExecuteRemediation(
     orgId: string,
     remediationId: string,
     approverEmail: string,
     sourceIp?: string
-  ): RemediationTask {
-    const existing = this.getRemediation(orgId, remediationId);
+  ): Promise<RemediationTask> {
+    const existing = await this.getRemediation(orgId, remediationId);
     if (!existing) {
       throw Object.assign(new Error('Remediation task not found'), { statusCode: 404 });
     }
@@ -466,7 +476,7 @@ export class PolicyAndProtectionService {
 
     const now = new Date().toISOString();
     if (existing.actionType !== 'manual_patch') {
-      this.activateRestriction({
+      await this.activateRestriction({
         orgId,
         projectId: existing.projectId,
         remediationId,
@@ -477,19 +487,19 @@ export class PolicyAndProtectionService {
       });
     }
 
-    this.db
-      .prepare(
-        `UPDATE remediations
-         SET status = 'executed', approved_by = ?, executed_at = ?
-         WHERE id = ? AND org_id = ?`
-      )
-      .run(approverEmail, now, remediationId, orgId);
+    await this.db.run(
+      `UPDATE remediations
+       SET status = 'executed', approved_by = $1, executed_at = $2
+       WHERE id = $3 AND org_id = $4`,
+      [approverEmail, now, remediationId, orgId]
+    );
 
-    this.db
-      .prepare(`UPDATE incidents SET status = 'mitigated', updated_at = ? WHERE id = ? AND org_id = ?`)
-      .run(now, existing.incidentId, orgId);
+    await this.db.run(
+      `UPDATE incidents SET status = 'mitigated', updated_at = $1 WHERE id = $2 AND org_id = $3`,
+      [now, existing.incidentId, orgId]
+    );
 
-    this.audit.record({
+    await this.audit.record({
       orgId,
       actorEmail: approverEmail,
       scope: 'org',
@@ -500,14 +510,14 @@ export class PolicyAndProtectionService {
       sourceIp,
     });
 
-    this.scoring.recomputeForOrg(orgId, {
+    await this.scoring.recomputeForOrg(orgId, {
       reason: `Mitigation executed for incident ${existing.incidentId}: ${existing.title}`,
       incidentId: existing.incidentId,
       remediationId,
       projectId: existing.projectId,
     });
 
-    const updated = this.getRemediation(orgId, remediationId)!;
+    const updated = (await this.getRemediation(orgId, remediationId))!;
     securityEventBus.publish({
       type: 'remediation_updated',
       orgId,
@@ -518,37 +528,36 @@ export class PolicyAndProtectionService {
     return updated;
   }
 
-  rollbackRemediation(
+  async rollbackRemediation(
     orgId: string,
     remediationId: string,
     actorEmail: string,
     sourceIp?: string
-  ): RemediationTask {
-    const existing = this.getRemediation(orgId, remediationId);
+  ): Promise<RemediationTask> {
+    const existing = await this.getRemediation(orgId, remediationId);
     if (!existing) {
       throw Object.assign(new Error('Remediation task not found'), { statusCode: 404 });
     }
 
     const now = new Date().toISOString();
-    this.db
-      .prepare(
-        `UPDATE active_restrictions SET active = 0, released_at = ?
-         WHERE remediation_id = ? AND org_id = ? AND active = 1`
-      )
-      .run(now, remediationId, orgId);
+    await this.db.run(
+      `UPDATE active_restrictions SET active = 0, released_at = $1
+       WHERE remediation_id = $2 AND org_id = $3 AND active = 1`,
+      [now, remediationId, orgId]
+    );
 
-    this.db
-      .prepare(
-        `UPDATE remediations SET status = 'rolled_back', rolled_back_at = ?
-         WHERE id = ? AND org_id = ?`
-      )
-      .run(now, remediationId, orgId);
+    await this.db.run(
+      `UPDATE remediations SET status = 'rolled_back', rolled_back_at = $1
+       WHERE id = $2 AND org_id = $3`,
+      [now, remediationId, orgId]
+    );
 
-    this.db
-      .prepare(`UPDATE incidents SET status = 'open', updated_at = ? WHERE id = ? AND org_id = ?`)
-      .run(now, existing.incidentId, orgId);
+    await this.db.run(
+      `UPDATE incidents SET status = 'open', updated_at = $1 WHERE id = $2 AND org_id = $3`,
+      [now, existing.incidentId, orgId]
+    );
 
-    this.audit.record({
+    await this.audit.record({
       orgId,
       actorEmail,
       scope: 'org',
@@ -559,14 +568,14 @@ export class PolicyAndProtectionService {
       sourceIp,
     });
 
-    this.scoring.recomputeForOrg(orgId, {
+    await this.scoring.recomputeForOrg(orgId, {
       reason: `Mitigation rolled back for incident ${existing.incidentId}; exposure reopened`,
       incidentId: existing.incidentId,
       remediationId,
       projectId: existing.projectId,
     });
 
-    const updated = this.getRemediation(orgId, remediationId)!;
+    const updated = (await this.getRemediation(orgId, remediationId))!;
     securityEventBus.publish({
       type: 'remediation_updated',
       orgId,
@@ -577,40 +586,45 @@ export class PolicyAndProtectionService {
     return updated;
   }
 
-  getRemediation(orgId: string, id: string): RemediationTask | null {
-    const r = this.db
-      .prepare(`SELECT * FROM remediations WHERE id = ? AND org_id = ?`)
-      .get(id, orgId) as Record<string, unknown> | undefined;
+  async getRemediation(orgId: string, id: string): Promise<RemediationTask | null> {
+    const r = await this.db.get<Record<string, unknown>>(
+      `SELECT * FROM remediations WHERE id = $1 AND org_id = $2`,
+      [id, orgId]
+    );
     if (!r) return null;
     return this.mapRemediationRow(r);
   }
 
-  listRemediations(orgId: string, limit = 100): RemediationTask[] {
-    const rows = this.db
-      .prepare(`SELECT * FROM remediations WHERE org_id = ? ORDER BY created_at DESC LIMIT ?`)
-      .all(orgId, limit) as Array<Record<string, unknown>>;
+  async listRemediations(orgId: string, limit = 100): Promise<RemediationTask[]> {
+    const rows = await this.db.all<Record<string, unknown>>(
+      `SELECT * FROM remediations WHERE org_id = $1 ORDER BY created_at DESC LIMIT $2`,
+      [orgId, limit]
+    );
     return rows.map((r) => this.mapRemediationRow(r));
   }
 
-  listActiveRestrictions(orgId: string) {
-    return this.db
-      .prepare(
-        `SELECT * FROM active_restrictions WHERE org_id = ? AND active = 1 ORDER BY created_at DESC`
-      )
-      .all(orgId);
+  async listActiveRestrictions(orgId: string) {
+    return this.db.all<Record<string, unknown>>(
+      `SELECT * FROM active_restrictions WHERE org_id = $1 AND active = 1 ORDER BY created_at DESC`,
+      [orgId]
+    );
   }
 
-  releaseRestriction(orgId: string, restrictionId: string, actorEmail: string, sourceIp?: string) {
+  async releaseRestriction(
+    orgId: string,
+    restrictionId: string,
+    actorEmail: string,
+    sourceIp?: string
+  ): Promise<void> {
     const now = new Date().toISOString();
-    const res = this.db
-      .prepare(
-        `UPDATE active_restrictions SET active = 0, released_at = ? WHERE id = ? AND org_id = ?`
-      )
-      .run(now, restrictionId, orgId);
+    const res = await this.db.run(
+      `UPDATE active_restrictions SET active = 0, released_at = $1 WHERE id = $2 AND org_id = $3`,
+      [now, restrictionId, orgId]
+    );
     if (res.changes === 0) {
       throw Object.assign(new Error('Active restriction not found'), { statusCode: 404 });
     }
-    this.audit.record({
+    await this.audit.record({
       orgId,
       actorEmail,
       scope: 'org',
@@ -621,7 +635,7 @@ export class PolicyAndProtectionService {
     });
   }
 
-  private activateRestriction(params: {
+  private async activateRestriction(params: {
     orgId: string;
     projectId: string;
     remediationId: string;
@@ -629,17 +643,15 @@ export class PolicyAndProtectionService {
     target: string;
     reason: string;
     ttlMinutes: number;
-  }): void {
+  }): Promise<void> {
     const now = new Date().toISOString();
     const expiresAt = new Date(Date.now() + params.ttlMinutes * 60_000).toISOString();
-    this.db
-      .prepare(
-        `INSERT INTO active_restrictions (
-          id, org_id, project_id, remediation_id, restriction_type, target, reason,
-          active, expires_at, created_at, released_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, NULL)`
-      )
-      .run(
+    await this.db.run(
+      `INSERT INTO active_restrictions (
+        id, org_id, project_id, remediation_id, restriction_type, target, reason,
+        active, expires_at, created_at, released_at
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, 1, $8, $9, NULL)`,
+      [
         generateId('rst'),
         params.orgId,
         params.projectId,
@@ -648,8 +660,9 @@ export class PolicyAndProtectionService {
         params.target,
         params.reason,
         expiresAt,
-        now
-      );
+        now,
+      ]
+    );
   }
 
   private mapRemediationRow(r: Record<string, unknown>): RemediationTask {

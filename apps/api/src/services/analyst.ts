@@ -1,4 +1,3 @@
-import type { DatabaseSync } from 'node:sqlite';
 import type {
   AnalystStepLog,
   DetectionFinding,
@@ -8,6 +7,7 @@ import type {
   Severity,
 } from '@aegis/shared';
 import type { AegisConfig } from '../config.js';
+import type { AegisDatabase } from '../db/database.js';
 import { generateId } from '../lib/crypto.js';
 import { securityEventBus } from '../lib/events-bus.js';
 import type { AiProviderService } from './ai-providers.js';
@@ -178,7 +178,7 @@ function sanitizeUntrustedEvidence(raw: string): { sanitized: string; hadInjecti
 
 export class CentralAiSecurityAnalyst {
   constructor(
-    private readonly db: DatabaseSync,
+    private readonly db: AegisDatabase,
     private readonly config: AegisConfig,
     private readonly policy: PolicyAndProtectionService,
     private readonly scoring: RiskScoringService,
@@ -190,8 +190,7 @@ export class CentralAiSecurityAnalyst {
     findings: DetectionFinding[];
   }): Promise<IncidentInvestigation | null> {
     if (params.findings.length === 0) {
-      // Check if clean traffic helps verify an open/mitigated incident for this project/domain
-      this.checkSubsequentCleanEvidence(params.event);
+      await this.checkSubsequentCleanEvidence(params.event);
       return null;
     }
 
@@ -223,28 +222,27 @@ export class CentralAiSecurityAnalyst {
 
     // Step 3 & 4: Inspect Related Logs & Correlate Signals across domains
     const lookbackIso = new Date(Date.now() - 15 * 60_000).toISOString();
-    const relatedEvents = this.db
-      .prepare(
-        `SELECT id, domain, source_type, service_name, action, outcome, source_ip, actor_id, trace_id, timestamp
-         FROM security_events
-         WHERE org_id = ? AND timestamp >= ? AND id != ?
-           AND (
-             (source_ip IS NOT NULL AND source_ip = ?)
-             OR (actor_id IS NOT NULL AND actor_id = ?)
-             OR (session_id IS NOT NULL AND session_id = ?)
-             OR (trace_id IS NOT NULL AND trace_id = ?)
-           )
-         ORDER BY timestamp DESC LIMIT 20`
-      )
-      .all(
+    const relatedEvents = await this.db.all<Record<string, unknown>>(
+      `SELECT id, domain, source_type, service_name, action, outcome, source_ip, actor_id, trace_id, timestamp
+       FROM security_events
+       WHERE org_id = $1 AND timestamp >= $2 AND id != $3
+         AND (
+           (source_ip IS NOT NULL AND source_ip = $4)
+           OR (actor_id IS NOT NULL AND actor_id = $5)
+           OR (session_id IS NOT NULL AND session_id = $6)
+           OR (trace_id IS NOT NULL AND trace_id = $7)
+         )
+       ORDER BY timestamp DESC LIMIT 20`,
+      [
         params.event.orgId,
         lookbackIso,
         params.event.id,
         params.event.sourceIp ?? '__none__',
         params.event.actorId ?? '__none__',
         params.event.sessionId ?? '__none__',
-        params.event.traceId ?? '__none__'
-      ) as Array<Record<string, unknown>>;
+        params.event.traceId ?? '__none__',
+      ]
+    );
 
     const correlatedEventIds = [params.event.id, ...relatedEvents.map((e) => String(e.id))];
     const correlatedDomains = new Set<string>([
@@ -304,15 +302,16 @@ export class CentralAiSecurityAnalyst {
     );
 
     // Step 8: Identify Affected Infrastructure (grounded in actual registered assets & event metadata; never fabricated)
-    const orgAssets = this.db
-      .prepare(`SELECT id, name, domain, identifier, endpoint_or_host FROM assets WHERE org_id = ? AND project_id = ?`)
-      .all(params.event.orgId, params.event.projectId) as Array<{
+    const orgAssets = await this.db.all<{
       id: string;
       name: string;
       domain: string;
       identifier: string;
       endpoint_or_host: string | null;
-    }>;
+    }>(
+      `SELECT id, name, domain, identifier, endpoint_or_host FROM assets WHERE org_id = $1 AND project_id = $2`,
+      [params.event.orgId, params.event.projectId]
+    );
 
     const affectedAssets: string[] = [];
     if (params.event.assetId) {
@@ -390,27 +389,24 @@ export class CentralAiSecurityAnalyst {
     );
 
     // Deduplicate into existing open incident for same project + category + target within 30m if present
-    const existingIncident = this.db
-      .prepare(
-        `SELECT id, correlated_event_ids_json, finding_ids_json, evidence_summary_json
-         FROM incidents
-         WHERE org_id = ? AND project_id = ? AND threat_category = ? AND status IN ('open', 'investigating', 'awaiting_approval', 'mitigated')
-           AND created_at >= ?
-         ORDER BY created_at DESC LIMIT 1`
-      )
-      .get(
+    const existingIncident = await this.db.get<{
+      id: string;
+      correlated_event_ids_json: string;
+      finding_ids_json: string;
+      evidence_summary_json: string;
+    }>(
+      `SELECT id, correlated_event_ids_json, finding_ids_json, evidence_summary_json
+       FROM incidents
+       WHERE org_id = $1 AND project_id = $2 AND threat_category = $3 AND status IN ('open', 'investigating', 'awaiting_approval', 'mitigated')
+         AND created_at >= $4
+       ORDER BY created_at DESC LIMIT 1`,
+      [
         params.event.orgId,
         params.event.projectId,
         primaryFinding.category,
-        new Date(Date.now() - 30 * 60_000).toISOString()
-      ) as
-      | {
-          id: string;
-          correlated_event_ids_json: string;
-          finding_ids_json: string;
-          evidence_summary_json: string;
-        }
-      | undefined;
+        new Date(Date.now() - 30 * 60_000).toISOString(),
+      ]
+    );
 
     let incidentId: string;
     const evidenceItems = params.findings.map((f) => ({
@@ -442,15 +438,13 @@ export class CentralAiSecurityAnalyst {
         ...evidenceItems,
       ].slice(-25);
 
-      this.db
-        .prepare(
-          `UPDATE incidents
-           SET correlated_event_ids_json = ?, finding_ids_json = ?, evidence_summary_json = ?,
-               severity = ?, confidence = ?, prompt_injection_neutralized = MAX(prompt_injection_neutralized, ?),
-               updated_at = ?
-           WHERE id = ? AND org_id = ?`
-        )
-        .run(
+      await this.db.run(
+        `UPDATE incidents
+         SET correlated_event_ids_json = $1, finding_ids_json = $2, evidence_summary_json = $3,
+             severity = $4, confidence = $5, prompt_injection_neutralized = GREATEST(prompt_injection_neutralized, $6),
+             updated_at = $7
+         WHERE id = $8 AND org_id = $9`,
+        [
           JSON.stringify(mergedEvents),
           JSON.stringify(mergedFindings),
           JSON.stringify(mergedEvidence),
@@ -459,8 +453,9 @@ export class CentralAiSecurityAnalyst {
           injectionNeutralized ? 1 : 0,
           now,
           incidentId,
-          params.event.orgId
-        );
+          params.event.orgId,
+        ]
+      );
     } else {
       incidentId = generateId('inc');
       pushStep(
@@ -482,18 +477,16 @@ export class CentralAiSecurityAnalyst {
         'Awaiting subsequent clean telemetry or traffic verification after mitigation.'
       );
 
-      this.db
-        .prepare(
-          `INSERT INTO incidents (
-            id, org_id, project_id, title, domain, severity, confidence, status,
-            threat_category, affected_assets_json, correlated_event_ids_json, finding_ids_json,
-            root_cause, potential_impact, evidence_summary_json, recommended_fixes_json,
-            fix_patch_json, unverified_gaps_json, analyst_steps_json, analyst_engine,
-            prompt_injection_neutralized, verification_status, verification_notes,
-            created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'monitoring', ?, ?, ?)`
-        )
-        .run(
+      await this.db.run(
+        `INSERT INTO incidents (
+          id, org_id, project_id, title, domain, severity, confidence, status,
+          threat_category, affected_assets_json, correlated_event_ids_json, finding_ids_json,
+          root_cause, potential_impact, evidence_summary_json, recommended_fixes_json,
+          fix_patch_json, unverified_gaps_json, analyst_steps_json, analyst_engine,
+          prompt_injection_neutralized, verification_status, verification_notes,
+          created_at, updated_at
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, 'open', $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, 'monitoring', $21, $22, $23)`,
+        [
           incidentId,
           params.event.orgId,
           params.event.projectId,
@@ -516,12 +509,13 @@ export class CentralAiSecurityAnalyst {
           injectionNeutralized ? 1 : 0,
           'Awaiting mitigation and clean subsequent evidence',
           now,
-          now
-        );
+          now,
+        ]
+      );
 
       // Step 12: Create remediation task through Policy Engine
       const remediationTarget = this.resolveRemediationTarget(params.event, primaryFinding);
-      this.policy.executeOrQueueRemediation({
+      await this.policy.executeOrQueueRemediation({
         orgId: params.event.orgId,
         projectId: params.event.projectId,
         incidentId,
@@ -540,14 +534,14 @@ export class CentralAiSecurityAnalyst {
       });
     }
 
-    this.scoring.recomputeForOrg(params.event.orgId, {
+    await this.scoring.recomputeForOrg(params.event.orgId, {
       reason: `${severity.toUpperCase()} ${primaryFinding.category} incident ${incidentId} detected on ${params.event.serviceName}`,
       incidentId,
       evidenceRef: primaryFinding.id,
       projectId: params.event.projectId,
     });
 
-    const incident = this.getIncident(params.event.orgId, incidentId)!;
+    const incident = (await this.getIncident(params.event.orgId, incidentId))!;
     securityEventBus.publish({
       type: 'incident_updated',
       orgId: params.event.orgId,
@@ -558,30 +552,28 @@ export class CentralAiSecurityAnalyst {
     return incident;
   }
 
-  verifyIncidentResolution(
+  async verifyIncidentResolution(
     orgId: string,
     incidentId: string,
     actorEmail: string
-  ): IncidentInvestigation {
-    const incident = this.getIncident(orgId, incidentId);
+  ): Promise<IncidentInvestigation> {
+    const incident = await this.getIncident(orgId, incidentId);
     if (!incident) {
       throw Object.assign(new Error('Incident not found'), { statusCode: 404 });
     }
 
     const since = incident.updatedAt;
-    const recentRecurrence = this.db
-      .prepare(
-        `SELECT COUNT(*) as cnt FROM detection_findings
-         WHERE org_id = ? AND project_id = ? AND category = ? AND detected_at > ?`
-      )
-      .get(orgId, incident.projectId, incident.threatCategory, since) as { cnt: number };
+    const recentRecurrence = (await this.db.get<{ cnt: number }>(
+      `SELECT COUNT(*)::int as cnt FROM detection_findings
+       WHERE org_id = $1 AND project_id = $2 AND category = $3 AND detected_at > $4`,
+      [orgId, incident.projectId, incident.threatCategory, since]
+    )) ?? { cnt: 0 };
 
-    const subsequentCleanTraffic = this.db
-      .prepare(
-        `SELECT COUNT(*) as cnt FROM security_events
-         WHERE org_id = ? AND project_id = ? AND domain = ? AND timestamp >= ? AND outcome = 'success'`
-      )
-      .get(orgId, incident.projectId, incident.domain, since) as { cnt: number };
+    const subsequentCleanTraffic = (await this.db.get<{ cnt: number }>(
+      `SELECT COUNT(*)::int as cnt FROM security_events
+       WHERE org_id = $1 AND project_id = $2 AND domain = $3 AND timestamp >= $4 AND outcome = 'success'`,
+      [orgId, incident.projectId, incident.domain, since]
+    )) ?? { cnt: 0 };
 
     const now = new Date().toISOString();
     const steps = [...incident.analystSteps];
@@ -595,20 +587,19 @@ export class CentralAiSecurityAnalyst {
         timestamp: now,
       });
 
-      this.db
-        .prepare(
-          `UPDATE incidents
-           SET status = 'open', verification_status = 'regressed',
-               verification_notes = ?, analyst_steps_json = ?, updated_at = ?
-           WHERE id = ? AND org_id = ?`
-        )
-        .run(
+      await this.db.run(
+        `UPDATE incidents
+         SET status = 'open', verification_status = 'regressed',
+             verification_notes = $1, analyst_steps_json = $2, updated_at = $3
+         WHERE id = $4 AND org_id = $5`,
+        [
           `Regression observed (${recentRecurrence.cnt} matching findings since ${since})`,
           JSON.stringify(steps),
           now,
           incidentId,
-          orgId
-        );
+          orgId,
+        ]
+      );
     } else {
       const note =
         subsequentCleanTraffic.cnt > 0
@@ -623,30 +614,28 @@ export class CentralAiSecurityAnalyst {
         timestamp: now,
       });
 
-      this.db
-        .prepare(
-          `UPDATE incidents
-           SET status = 'verified', verification_status = 'verified',
-               verification_notes = ?, analyst_steps_json = ?, updated_at = ?
-           WHERE id = ? AND org_id = ?`
-        )
-        .run(note, JSON.stringify(steps), now, incidentId, orgId);
+      await this.db.run(
+        `UPDATE incidents
+         SET status = 'verified', verification_status = 'verified',
+             verification_notes = $1, analyst_steps_json = $2, updated_at = $3
+         WHERE id = $4 AND org_id = $5`,
+        [note, JSON.stringify(steps), now, incidentId, orgId]
+      );
 
-      this.db
-        .prepare(
-          `UPDATE remediations SET status = 'verified', verified_at = ?
-           WHERE incident_id = ? AND org_id = ? AND status IN ('executed', 'proposed')`
-        )
-        .run(now, incidentId, orgId);
+      await this.db.run(
+        `UPDATE remediations SET status = 'verified', verified_at = $1
+         WHERE incident_id = $2 AND org_id = $3 AND status IN ('executed', 'proposed')`,
+        [now, incidentId, orgId]
+      );
 
-      this.scoring.recomputeForOrg(orgId, {
+      await this.scoring.recomputeForOrg(orgId, {
         reason: `Incident ${incidentId} verified resolved (${subsequentCleanTraffic.cnt} clean subsequent events)`,
         incidentId,
         projectId: incident.projectId,
       });
     }
 
-    const updated = this.getIncident(orgId, incidentId)!;
+    const updated = (await this.getIncident(orgId, incidentId))!;
     securityEventBus.publish({
       type: 'incident_updated',
       orgId,
@@ -657,58 +646,58 @@ export class CentralAiSecurityAnalyst {
     return updated;
   }
 
-  private checkSubsequentCleanEvidence(event: NormalizedSecurityEvent): void {
+  private async checkSubsequentCleanEvidence(event: NormalizedSecurityEvent): Promise<void> {
     if (event.outcome !== 'success') return;
-    // If an open/mitigated incident exists and we now have 3+ clean subsequent events in same project/domain with no recent findings, record monitoring note
-    const mitigated = this.db
-      .prepare(
-        `SELECT id, threat_category, updated_at FROM incidents
-         WHERE org_id = ? AND project_id = ? AND domain = ? AND status = 'mitigated' AND verification_status = 'monitoring'
-         LIMIT 5`
-      )
-      .all(event.orgId, event.projectId, event.domain) as Array<{
+    const mitigated = await this.db.all<{
       id: string;
       threat_category: string;
       updated_at: string;
-    }>;
+    }>(
+      `SELECT id, threat_category, updated_at FROM incidents
+       WHERE org_id = $1 AND project_id = $2 AND domain = $3 AND status = 'mitigated' AND verification_status = 'monitoring'
+       LIMIT 5`,
+      [event.orgId, event.projectId, event.domain]
+    );
 
     for (const inc of mitigated) {
-      const cleanCount = (
-        this.db
-          .prepare(
-            `SELECT COUNT(*) as cnt FROM security_events
-             WHERE org_id = ? AND project_id = ? AND domain = ? AND outcome = 'success' AND timestamp > ?`
+      const cleanCount =
+        (
+          await this.db.get<{ cnt: number }>(
+            `SELECT COUNT(*)::int as cnt FROM security_events
+             WHERE org_id = $1 AND project_id = $2 AND domain = $3 AND outcome = 'success' AND timestamp > $4`,
+            [event.orgId, event.projectId, event.domain, inc.updated_at]
           )
-          .get(event.orgId, event.projectId, event.domain, inc.updated_at) as { cnt: number }
-      ).cnt;
+        )?.cnt ?? 0;
 
-      const recurrences = (
-        this.db
-          .prepare(
-            `SELECT COUNT(*) as cnt FROM detection_findings
-             WHERE org_id = ? AND project_id = ? AND category = ? AND detected_at > ?`
+      const recurrences =
+        (
+          await this.db.get<{ cnt: number }>(
+            `SELECT COUNT(*)::int as cnt FROM detection_findings
+             WHERE org_id = $1 AND project_id = $2 AND category = $3 AND detected_at > $4`,
+            [event.orgId, event.projectId, inc.threat_category, inc.updated_at]
           )
-          .get(event.orgId, event.projectId, inc.threat_category, inc.updated_at) as { cnt: number }
-      ).cnt;
+        )?.cnt ?? 0;
 
       if (cleanCount >= 3 && recurrences === 0) {
-        this.verifyIncidentResolution(event.orgId, inc.id, 'autonomous-verifier');
+        await this.verifyIncidentResolution(event.orgId, inc.id, 'autonomous-verifier');
       }
     }
   }
 
-  getIncident(orgId: string, incidentId: string): IncidentInvestigation | null {
-    const r = this.db
-      .prepare(`SELECT * FROM incidents WHERE id = ? AND org_id = ?`)
-      .get(incidentId, orgId) as Record<string, unknown> | undefined;
+  async getIncident(orgId: string, incidentId: string): Promise<IncidentInvestigation | null> {
+    const r = await this.db.get<Record<string, unknown>>(
+      `SELECT * FROM incidents WHERE id = $1 AND org_id = $2`,
+      [incidentId, orgId]
+    );
     if (!r) return null;
     return this.mapIncidentRow(r);
   }
 
-  listIncidents(orgId: string, limit = 100): IncidentInvestigation[] {
-    const rows = this.db
-      .prepare(`SELECT * FROM incidents WHERE org_id = ? ORDER BY updated_at DESC LIMIT ?`)
-      .all(orgId, limit) as Array<Record<string, unknown>>;
+  async listIncidents(orgId: string, limit = 100): Promise<IncidentInvestigation[]> {
+    const rows = await this.db.all<Record<string, unknown>>(
+      `SELECT * FROM incidents WHERE org_id = $1 ORDER BY updated_at DESC LIMIT $2`,
+      [orgId, limit]
+    );
     return rows.map((r) => this.mapIncidentRow(r));
   }
 

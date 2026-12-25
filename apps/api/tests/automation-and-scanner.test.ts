@@ -42,7 +42,8 @@ describe('SECURAX Active Scanner, Virtual Patching, CDN/Edge, 24/7 Automation & 
     webhookUrl = `http://127.0.0.1:${wAddr.port}/alert`;
 
     const built = await buildApp({
-      dbPath: ':memory:',
+      databaseUrl: null,
+      pgDataDir: 'memory://',
       nodeEnv: 'test',
       allowLocalUpstreams: true,
     });

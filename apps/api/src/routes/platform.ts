@@ -8,65 +8,63 @@ export function registerPlatformRoutes(app: FastifyInstance, services: AegisServ
   const { db, auth, audit, queue, reporting, aiProviders } = services;
 
   app.get('/api/v1/platform/overview', async (req) => {
-    auth.requirePlatformOwner(req);
+    await auth.requirePlatformOwner(req);
 
-    const orgStats = db
-      .prepare(
-        `SELECT COUNT(*) as total,
-                SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) as active,
-                SUM(CASE WHEN status = 'suspended' THEN 1 ELSE 0 END) as suspended
-         FROM organizations`
-      )
-      .get() as Record<string, number | null>;
+    const orgStats = (await db.get<Record<string, number | null>>(
+      `SELECT COUNT(*)::int as total,
+              COALESCE(SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END), 0)::int as active,
+              COALESCE(SUM(CASE WHEN status = 'suspended' THEN 1 ELSE 0 END), 0)::int as suspended
+       FROM organizations`
+    )) ?? { total: 0, active: 0, suspended: 0 };
 
-    const gwStats = db
-      .prepare(
-        `SELECT COUNT(*) as totalRequests,
-                AVG(latency_ms) as avgLatencyMs,
-                SUM(CASE WHEN decision != 'ALLOW' THEN 1 ELSE 0 END) as enforcedCount
-         FROM gateway_requests`
-      )
-      .get() as Record<string, number | null>;
+    const gwStats = (await db.get<Record<string, number | null>>(
+      `SELECT COUNT(*)::int as "totalRequests",
+              COALESCE(AVG(latency_ms), 0)::double precision as "avgLatencyMs",
+              COALESCE(SUM(CASE WHEN decision != 'ALLOW' THEN 1 ELSE 0 END), 0)::int as "enforcedCount"
+       FROM gateway_requests`
+    )) ?? { totalRequests: 0, avgLatencyMs: 0, enforcedCount: 0 };
 
-    const eventStats = db
-      .prepare(`SELECT COUNT(*) as totalEvents FROM security_events`)
-      .get() as { totalEvents: number };
+    const eventStats = (await db.get<{ totalEvents: number }>(
+      `SELECT COUNT(*)::int as "totalEvents" FROM security_events`
+    )) ?? { totalEvents: 0 };
 
-    const incidentStats = db
-      .prepare(
-        `SELECT COUNT(*) as totalIncidents,
-                SUM(CASE WHEN severity = 'critical' AND status NOT IN ('verified', 'false_positive') THEN 1 ELSE 0 END) as activeCritical
-         FROM incidents`
-      )
-      .get() as Record<string, number | null>;
+    const incidentStats = (await db.get<Record<string, number | null>>(
+      `SELECT COUNT(*)::int as "totalIncidents",
+              COALESCE(SUM(CASE WHEN severity = 'critical' AND status NOT IN ('verified', 'false_positive') THEN 1 ELSE 0 END), 0)::int as "activeCritical"
+       FROM incidents`
+    )) ?? { totalIncidents: 0, activeCritical: 0 };
 
-    const deliveryStats = db
-      .prepare(
-        `SELECT status, COUNT(*) as cnt FROM notification_deliveries GROUP BY status`
-      )
-      .all() as Array<{ status: string; cnt: number }>;
+    const deliveryStats = await db.all<{ status: string; cnt: number }>(
+      `SELECT status, COUNT(*)::int as cnt FROM notification_deliveries GROUP BY status`
+    );
 
-    const jobs = queue.getMetrics();
-    const providers = reporting.getIntegrationProvidersStatus();
+    const jobs = await queue.getMetrics();
+    const providers = await reporting.getIntegrationProvidersStatus();
 
     return {
+      database: {
+        engine: db.engine,
+        timescaledbEnabled: db.timescaledbEnabled,
+        timescaleVersion: db.timescaleVersion,
+        hypertables: db.hypertables,
+      },
       gatewayHealth: {
         status: 'operational',
-        totalRequests: gwStats.totalRequests ?? 0,
-        enforcedCount: gwStats.enforcedCount ?? 0,
-        avgLatencyMs: Math.round((gwStats.avgLatencyMs ?? 0) * 100) / 100,
+        totalRequests: Number(gwStats.totalRequests ?? 0),
+        enforcedCount: Number(gwStats.enforcedCount ?? 0),
+        avgLatencyMs: Math.round(Number(gwStats.avgLatencyMs ?? 0) * 100) / 100,
       },
       organizations: {
-        total: orgStats.total ?? 0,
-        active: orgStats.active ?? 0,
-        suspended: orgStats.suspended ?? 0,
+        total: Number(orgStats.total ?? 0),
+        active: Number(orgStats.active ?? 0),
+        suspended: Number(orgStats.suspended ?? 0),
       },
       ingestion: {
-        totalEvents: eventStats.totalEvents,
+        totalEvents: Number(eventStats.totalEvents ?? 0),
       },
       incidents: {
-        total: incidentStats.totalIncidents ?? 0,
-        activeCritical: incidentStats.activeCritical ?? 0,
+        total: Number(incidentStats.totalIncidents ?? 0),
+        activeCritical: Number(incidentStats.activeCritical ?? 0),
       },
       jobs: jobs.counts,
       deliveries: deliveryStats,
@@ -75,28 +73,27 @@ export function registerPlatformRoutes(app: FastifyInstance, services: AegisServ
   });
 
   app.get('/api/v1/platform/organizations', async (req) => {
-    auth.requirePlatformOwner(req);
-    const orgs = db
-      .prepare(
-        `SELECT o.*,
-                (SELECT COUNT(*) FROM projects p WHERE p.org_id = o.id) as project_count,
-                (SELECT COUNT(*) FROM incidents i WHERE i.org_id = o.id AND i.status NOT IN ('verified','false_positive')) as open_incidents,
-                (SELECT overall_score FROM security_scores s WHERE s.org_id = o.id AND s.project_id IS NULL ORDER BY s.calculated_at DESC LIMIT 1) as overall_score,
-                (SELECT COUNT(*) FROM gateway_requests g WHERE g.org_id = o.id) as gateway_requests
-         FROM organizations o ORDER BY o.created_at DESC`
-      )
-      .all();
+    await auth.requirePlatformOwner(req);
+    const orgs = await db.all<Record<string, unknown>>(
+      `SELECT o.*,
+              (SELECT COUNT(*)::int FROM projects p WHERE p.org_id = o.id) as project_count,
+              (SELECT COUNT(*)::int FROM incidents i WHERE i.org_id = o.id AND i.status NOT IN ('verified','false_positive')) as open_incidents,
+              (SELECT overall_score FROM security_scores s WHERE s.org_id = o.id AND s.project_id IS NULL ORDER BY s.calculated_at DESC LIMIT 1) as overall_score,
+              (SELECT COUNT(*)::int FROM gateway_requests g WHERE g.org_id = o.id) as gateway_requests
+       FROM organizations o ORDER BY o.created_at DESC`
+    );
     return { organizations: orgs };
   });
 
   app.patch('/api/v1/platform/organizations/:orgId', async (req, reply) => {
-    const ctx = auth.requirePlatformOwner(req);
+    const ctx = await auth.requirePlatformOwner(req);
     const { orgId } = req.params as { orgId: string };
     const body = (req.body ?? {}) as { status?: 'active' | 'suspended'; emergencyShutdown?: boolean };
 
-    const existing = db
-      .prepare(`SELECT * FROM organizations WHERE id = ?`)
-      .get(orgId) as Record<string, unknown> | undefined;
+    const existing = await db.get<Record<string, unknown>>(
+      `SELECT * FROM organizations WHERE id = $1`,
+      [orgId]
+    );
     if (!existing) return reply.code(404).send({ error: 'Organization not found' });
 
     const nextStatus = String(body.status ?? existing.status);
@@ -107,13 +104,12 @@ export function registerPlatformRoutes(app: FastifyInstance, services: AegisServ
           : 0
         : Number(existing.emergency_shutdown);
 
-    db.prepare(`UPDATE organizations SET status = ?, emergency_shutdown = ? WHERE id = ?`).run(
-      nextStatus,
-      nextShutdown,
-      orgId
+    await db.run(
+      `UPDATE organizations SET status = $1, emergency_shutdown = $2 WHERE id = $3`,
+      [nextStatus, nextShutdown, orgId]
     );
 
-    audit.record({
+    await audit.record({
       orgId,
       actorUserId: ctx.userId,
       actorEmail: ctx.email,
@@ -126,65 +122,64 @@ export function registerPlatformRoutes(app: FastifyInstance, services: AegisServ
       sourceIp: req.ip,
     });
 
-    const updated = db.prepare(`SELECT * FROM organizations WHERE id = ?`).get(orgId);
+    const updated = await db.get<Record<string, unknown>>(
+      `SELECT * FROM organizations WHERE id = $1`,
+      [orgId]
+    );
     return { organization: updated };
   });
 
   app.get('/api/v1/platform/incidents', async (req) => {
-    auth.requirePlatformOwner(req);
-    const incidents = db
-      .prepare(
-        `SELECT i.*, o.name as org_name
-         FROM incidents i
-         JOIN organizations o ON o.id = i.org_id
-         ORDER BY i.updated_at DESC LIMIT 100`
-      )
-      .all();
+    await auth.requirePlatformOwner(req);
+    const incidents = await db.all<Record<string, unknown>>(
+      `SELECT i.*, o.name as org_name
+       FROM incidents i
+       JOIN organizations o ON o.id = i.org_id
+       ORDER BY i.updated_at DESC LIMIT 100`
+    );
     return { incidents };
   });
 
   app.get('/api/v1/platform/jobs', async (req) => {
-    auth.requirePlatformOwner(req);
+    await auth.requirePlatformOwner(req);
     return queue.getMetrics();
   });
 
   app.get('/api/v1/platform/deliveries', async (req) => {
-    auth.requirePlatformOwner(req);
-    const deliveries = db
-      .prepare(
-        `SELECT d.*, o.name as org_name
-         FROM notification_deliveries d
-         JOIN organizations o ON o.id = d.org_id
-         ORDER BY d.created_at DESC LIMIT 100`
-      )
-      .all();
+    await auth.requirePlatformOwner(req);
+    const deliveries = await db.all<Record<string, unknown>>(
+      `SELECT d.*, o.name as org_name
+       FROM notification_deliveries d
+       JOIN organizations o ON o.id = d.org_id
+       ORDER BY d.created_at DESC LIMIT 100`
+    );
     return { deliveries };
   });
 
   app.get('/api/v1/platform/audit-logs', async (req) => {
-    auth.requirePlatformOwner(req);
-    return { logs: audit.listPlatform(200) };
+    await auth.requirePlatformOwner(req);
+    return { logs: await audit.listPlatform(200) };
   });
 
   // --- PLATFORM-WIDE AI PROVIDER API KEYS (BYOK: OpenAI, Claude, Gemini, Groq, Custom) ---
   app.get('/api/v1/platform/ai-providers', async (req) => {
-    auth.requirePlatformOwner(req);
+    await auth.requirePlatformOwner(req);
     return {
-      keys: aiProviders.listKeys({ scope: 'platform' }),
+      keys: await aiProviders.listKeys({ scope: 'platform' }),
       catalog: aiProviders.getCatalog(),
-      summary: aiProviders.getActiveSummary(null),
+      summary: await aiProviders.getActiveSummary(null),
     };
   });
 
   app.post('/api/v1/platform/ai-providers', async (req, reply) => {
-    const ctx = auth.requirePlatformOwner(req);
+    const ctx = await auth.requirePlatformOwner(req);
     const body = CreateAiProviderKeySchema.parse(req.body);
     const created = await aiProviders.addKey({
       scope: 'platform',
       orgId: null,
       ...body,
     });
-    audit.record({
+    await audit.record({
       orgId: null,
       actorUserId: ctx.userId,
       actorEmail: ctx.email,
@@ -200,7 +195,7 @@ export function registerPlatformRoutes(app: FastifyInstance, services: AegisServ
   });
 
   app.patch('/api/v1/platform/ai-providers/:id', async (req) => {
-    const ctx = auth.requirePlatformOwner(req);
+    const ctx = await auth.requirePlatformOwner(req);
     const { id } = req.params as { id: string };
     const body = UpdateAiProviderKeySchema.parse(req.body);
     const updated = await aiProviders.updateKey({
@@ -209,7 +204,7 @@ export function registerPlatformRoutes(app: FastifyInstance, services: AegisServ
       orgId: null,
       patch: body,
     });
-    audit.record({
+    await audit.record({
       orgId: null,
       actorUserId: ctx.userId,
       actorEmail: ctx.email,
@@ -225,10 +220,10 @@ export function registerPlatformRoutes(app: FastifyInstance, services: AegisServ
   });
 
   app.post('/api/v1/platform/ai-providers/:id/test', async (req) => {
-    const ctx = auth.requirePlatformOwner(req);
+    const ctx = await auth.requirePlatformOwner(req);
     const { id } = req.params as { id: string };
     const result = await aiProviders.testKey({ id, scope: 'platform', orgId: null });
-    audit.record({
+    await audit.record({
       orgId: null,
       actorUserId: ctx.userId,
       actorEmail: ctx.email,
@@ -244,10 +239,10 @@ export function registerPlatformRoutes(app: FastifyInstance, services: AegisServ
   });
 
   app.delete('/api/v1/platform/ai-providers/:id', async (req) => {
-    const ctx = auth.requirePlatformOwner(req);
+    const ctx = await auth.requirePlatformOwner(req);
     const { id } = req.params as { id: string };
-    aiProviders.deleteKey({ id, scope: 'platform', orgId: null });
-    audit.record({
+    await aiProviders.deleteKey({ id, scope: 'platform', orgId: null });
+    await audit.record({
       orgId: null,
       actorUserId: ctx.userId,
       actorEmail: ctx.email,
@@ -262,7 +257,7 @@ export function registerPlatformRoutes(app: FastifyInstance, services: AegisServ
   });
 
   app.get('/api/v1/platform/stream', async (req, reply) => {
-    auth.requirePlatformOwner(req);
+    await auth.requirePlatformOwner(req);
     const origin = req.headers.origin;
     const allowedOrigin =
       origin && isAllowedFrontendOrigin(origin, services.config)

@@ -13,9 +13,9 @@ export function registerGatewayAndTelemetryRoutes(
 
   // --- INLINE GATEWAY INSPECTION API ---
   app.post('/api/v1/gateway/inspect', async (req) => {
-    const ctx = auth.authenticateRequest(req, { requiredScope: 'gateway:inspect' });
+    const ctx = await auth.authenticateRequest(req, { requiredScope: 'gateway:inspect' });
     const body = GatewayInspectRequestSchema.parse(req.body);
-    const projectId = telemetry.resolveProjectId(
+    const projectId = await telemetry.resolveProjectId(
       ctx.orgId!,
       body.projectId ?? ctx.projectId
     );
@@ -47,8 +47,8 @@ export function registerGatewayAndTelemetryRoutes(
   });
 
   app.get('/api/v1/gateway/requests', async (req) => {
-    const ctx = auth.authenticateRequest(req);
-    return { requests: gateway.listRequests(ctx.orgId!) };
+    const ctx = await auth.authenticateRequest(req);
+    return { requests: await gateway.listRequests(ctx.orgId!) };
   });
 
   // --- LIVE HTTP REVERSE PROXY (/gateway/:projectSlug/*) ---
@@ -56,7 +56,7 @@ export function registerGatewayAndTelemetryRoutes(
     let apiKeyOrgId: string | null = null;
     let apiKeyId: string | null = null;
     if (req.headers['x-aegis-key']) {
-      const ctx = auth.authenticateRequest(req, { requiredScope: 'gateway:proxy' });
+      const ctx = await auth.authenticateRequest(req, { requiredScope: 'gateway:proxy' });
       apiKeyOrgId = ctx.orgId;
       apiKeyId = ctx.apiKeyId ?? null;
     }
@@ -75,7 +75,7 @@ export function registerGatewayAndTelemetryRoutes(
     let apiKeyOrgId: string | null = null;
     let apiKeyId: string | null = null;
     if (req.headers['x-aegis-key']) {
-      const ctx = auth.authenticateRequest(req, { requiredScope: 'gateway:proxy' });
+      const ctx = await auth.authenticateRequest(req, { requiredScope: 'gateway:proxy' });
       apiKeyOrgId = ctx.orgId;
       apiKeyId = ctx.apiKeyId ?? null;
     }
@@ -92,7 +92,7 @@ export function registerGatewayAndTelemetryRoutes(
 
   // --- PASSIVE INFRASTRUCTURE TELEMETRY INGESTION ---
   app.post('/api/v1/telemetry/ingest', async (req) => {
-    const ctx = auth.authenticateRequest(req, { requiredScope: 'telemetry:ingest' });
+    const ctx = await auth.authenticateRequest(req, { requiredScope: 'telemetry:ingest' });
     const parsed = IngestTelemetryBatchSchema.parse(req.body);
     const items = 'events' in parsed ? parsed.events : [parsed];
     const defaultProj = ('projectId' in parsed ? parsed.projectId : undefined) ?? ctx.projectId ?? undefined;
@@ -105,7 +105,7 @@ export function registerGatewayAndTelemetryRoutes(
 
   // --- OPENTELEMETRY OTLP/JSON ADAPTER ---
   app.post('/api/v1/telemetry/otlp', async (req) => {
-    const ctx = auth.authenticateRequest(req, { requiredScope: 'telemetry:ingest' });
+    const ctx = await auth.authenticateRequest(req, { requiredScope: 'telemetry:ingest' });
     const payload = (req.body ?? {}) as Record<string, unknown>;
     const normalized = telemetry.normalizeOtelPayload(payload);
     if (normalized.length === 0) {
@@ -120,26 +120,39 @@ export function registerGatewayAndTelemetryRoutes(
   });
 
   app.get('/api/v1/telemetry/events', async (req) => {
-    const ctx = auth.authenticateRequest(req);
+    const ctx = await auth.authenticateRequest(req);
     const { domain, limit } = req.query as { domain?: string; limit?: string };
     return {
-      events: telemetry.listEvents(ctx.orgId!, {
+      events: await telemetry.listEvents(ctx.orgId!, {
         domain,
         limit: limit ? Number(limit) : undefined,
       }),
     };
   });
 
+  app.get('/api/v1/telemetry/timeseries', async (req) => {
+    const ctx = await auth.authenticateRequest(req);
+    const { bucketMinutes, hours } = req.query as { bucketMinutes?: string; hours?: string };
+    return telemetry.getTimeSeriesMetrics(
+      ctx.orgId!,
+      bucketMinutes ? Number(bucketMinutes) : 60,
+      hours ? Number(hours) : 24
+    );
+  });
+
   app.get('/api/v1/detections', async (req) => {
-    const ctx = auth.authenticateRequest(req);
-    return { findings: telemetry.listFindings(ctx.orgId!) };
+    const ctx = await auth.authenticateRequest(req);
+    return { findings: await telemetry.listFindings(ctx.orgId!) };
   });
 
   // --- LIVE VERIFICATION PROBE (Sends real payloads through the real gateway + telemetry pipeline) ---
   app.post('/api/v1/gateway/verification-probe', async (req) => {
-    const ctx = auth.authenticateRequest(req);
+    const ctx = await auth.authenticateRequest(req);
     if (ctx.kind === 'user') auth.requireRole(ctx, ['owner', 'admin', 'analyst']);
-    const projectId = telemetry.resolveProjectId(ctx.orgId!, (req.body as { projectId?: string })?.projectId);
+    const projectId = await telemetry.resolveProjectId(
+      ctx.orgId!,
+      (req.body as { projectId?: string })?.projectId
+    );
 
     const gwAttack1 = await gateway.inspectRequest(
       {

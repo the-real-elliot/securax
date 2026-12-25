@@ -27,7 +27,7 @@ SECURAX is a commercial cybersecurity infrastructure platform centered around on
 
 ## How to Run on Any Device (Step-by-Step)
 
-Requires **Node.js 22+** (uses built-in `node:sqlite`, so no external database installation is required for local or LAN execution).
+Requires **Node.js 22+**. Uses **PostgreSQL 16 + TimescaleDB** (`DATABASE_URL`) for time-series security hypertables (`security_events`, `gateway_requests`, `detection_findings`, `security_scores`, `audit_logs`, `vulnerability_scans`), with automatic embedded PostgreSQL (`data/pgdata`) when running locally without an external `DATABASE_URL` server.
 
 ### 1. Clone the Repository
 
@@ -59,7 +59,7 @@ On first run, the launcher automatically copies `.env.example` to `.env` (if mis
 ### 4. Optional: Docker Compose Stack or Dev Hot-Reload
 
 ```bash
-# Containerized stack (API + Web + PostgreSQL + Redis + NGINX Reverse Proxy)
+# Containerized stack (API + Web + TimescaleDB/PostgreSQL 16 + Redis + NGINX)
 docker compose -f deploy/docker-compose.yml up --build
 
 # Or hot-reload development mode

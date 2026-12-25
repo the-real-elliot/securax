@@ -1,5 +1,4 @@
 import { createSign } from 'node:crypto';
-import type { DatabaseSync } from 'node:sqlite';
 import type {
   IntegrationStatus,
   NotificationChannelType,
@@ -7,6 +6,7 @@ import type {
   Severity,
 } from '@aegis/shared';
 import type { AegisConfig } from '../config.js';
+import type { AegisDatabase } from '../db/database.js';
 import {
   decryptSecret,
   encryptSecret,
@@ -29,14 +29,14 @@ const SEVERITY_LEVEL: Record<Severity, number> = {
 
 export class ReportingAndNotificationService {
   constructor(
-    private readonly db: DatabaseSync,
+    private readonly db: AegisDatabase,
     private readonly config: AegisConfig,
     private readonly scoring: RiskScoringService,
     private readonly aiProviders?: AiProviderService
   ) {}
 
-  getIntegrationProvidersStatus(orgId?: string | null) {
-    const aiSummary = this.aiProviders?.getActiveSummary(orgId);
+  async getIntegrationProvidersStatus(orgId?: string | null) {
+    const aiSummary = this.aiProviders ? await this.aiProviders.getActiveSummary(orgId) : null;
     const hasAiKey = (aiSummary?.connectedCount ?? 0) > 0 || Boolean(this.config.geminiApiKey);
     return {
       aiAnalystEnrichment: {
@@ -82,7 +82,7 @@ export class ReportingAndNotificationService {
     };
   }
 
-  configureChannel(params: {
+  async configureChannel(params: {
     orgId: string;
     name: string;
     channelType: NotificationChannelType;
@@ -95,14 +95,12 @@ export class ReportingAndNotificationService {
     const now = new Date().toISOString();
     const status = this.resolveChannelStatus(params.channelType, params.config, params.enabled);
 
-    this.db
-      .prepare(
-        `INSERT INTO notification_channels (
-          id, org_id, name, channel_type, enabled, min_severity, report_schedule,
-          config_enc, integration_status, last_error, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`
-      )
-      .run(
+    await this.db.run(
+      `INSERT INTO notification_channels (
+        id, org_id, name, channel_type, enabled, min_severity, report_schedule,
+        config_enc, integration_status, last_error, created_at, updated_at
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NULL, $10, $11)`,
+      [
         id,
         params.orgId,
         params.name,
@@ -113,10 +111,11 @@ export class ReportingAndNotificationService {
         encryptSecret(JSON.stringify(params.config), this.config.masterSecret),
         status,
         now,
-        now
-      );
+        now,
+      ]
+    );
 
-    return this.getChannel(params.orgId, id)!;
+    return (await this.getChannel(params.orgId, id))!;
   }
 
   resolveChannelStatus(
@@ -165,18 +164,20 @@ export class ReportingAndNotificationService {
     }
   }
 
-  listChannels(orgId: string) {
-    const rows = this.db
-      .prepare(`SELECT * FROM notification_channels WHERE org_id = ? ORDER BY created_at DESC`)
-      .all(orgId) as Array<Record<string, unknown>>;
+  async listChannels(orgId: string) {
+    const rows = await this.db.all<Record<string, unknown>>(
+      `SELECT * FROM notification_channels WHERE org_id = $1 ORDER BY created_at DESC`,
+      [orgId]
+    );
 
     return rows.map((r) => this.sanitizeChannelRow(r));
   }
 
-  getChannel(orgId: string, id: string) {
-    const r = this.db
-      .prepare(`SELECT * FROM notification_channels WHERE id = ? AND org_id = ?`)
-      .get(id, orgId) as Record<string, unknown> | undefined;
+  async getChannel(orgId: string, id: string) {
+    const r = await this.db.get<Record<string, unknown>>(
+      `SELECT * FROM notification_channels WHERE id = $1 AND org_id = $2`,
+      [id, orgId]
+    );
     return r ? this.sanitizeChannelRow(r) : null;
   }
 
@@ -224,33 +225,30 @@ export class ReportingAndNotificationService {
           : 24;
     const sinceIso = new Date(now.getTime() - lookbackHours * 3600_000).toISOString();
 
-    const scores = this.scoring.getLatestScores(params.orgId);
+    const scores = await this.scoring.getLatestScores(params.orgId);
 
-    const incidents = this.db
-      .prepare(
-        `SELECT id, title, domain, severity, confidence, status, threat_category, affected_assets_json, root_cause, created_at
-         FROM incidents WHERE org_id = ? AND created_at >= ? ORDER BY created_at DESC`
-      )
-      .all(params.orgId, sinceIso) as Array<Record<string, unknown>>;
+    const incidents = await this.db.all<Record<string, unknown>>(
+      `SELECT id, title, domain, severity, confidence, status, threat_category, affected_assets_json, root_cause, created_at
+       FROM incidents WHERE org_id = $1 AND created_at >= $2 ORDER BY created_at DESC`,
+      [params.orgId, sinceIso]
+    );
 
-    const gwSummary = this.db
-      .prepare(
-        `SELECT COUNT(*) as total,
-                SUM(CASE WHEN decision = 'ALLOW' THEN 1 ELSE 0 END) as allowed,
-                SUM(CASE WHEN decision = 'BLOCK' THEN 1 ELSE 0 END) as blocked,
-                SUM(CASE WHEN decision = 'THROTTLE' THEN 1 ELSE 0 END) as throttled,
-                SUM(CASE WHEN decision = 'CHALLENGE' THEN 1 ELSE 0 END) as challenged,
-                SUM(CASE WHEN decision = 'REQUIRE_APPROVAL' THEN 1 ELSE 0 END) as requireApproval
-         FROM gateway_requests WHERE org_id = ? AND created_at >= ?`
-      )
-      .get(params.orgId, sinceIso) as Record<string, number | null>;
+    const gwSummary = (await this.db.get<Record<string, number | null>>(
+      `SELECT COUNT(*)::int as total,
+              COALESCE(SUM(CASE WHEN decision = 'ALLOW' THEN 1 ELSE 0 END), 0)::int as allowed,
+              COALESCE(SUM(CASE WHEN decision = 'BLOCK' THEN 1 ELSE 0 END), 0)::int as blocked,
+              COALESCE(SUM(CASE WHEN decision = 'THROTTLE' THEN 1 ELSE 0 END), 0)::int as throttled,
+              COALESCE(SUM(CASE WHEN decision = 'CHALLENGE' THEN 1 ELSE 0 END), 0)::int as challenged,
+              COALESCE(SUM(CASE WHEN decision = 'REQUIRE_APPROVAL' THEN 1 ELSE 0 END), 0)::int as "requireApproval"
+       FROM gateway_requests WHERE org_id = $1 AND created_at >= $2`,
+      [params.orgId, sinceIso]
+    )) ?? { total: 0, allowed: 0, blocked: 0, throttled: 0, challenged: 0, requireApproval: 0 };
 
-    const remediations = this.db
-      .prepare(
-        `SELECT id, title, domain, action_type, target, status, created_at
-         FROM remediations WHERE org_id = ? AND created_at >= ? ORDER BY created_at DESC`
-      )
-      .all(params.orgId, sinceIso) as Array<Record<string, unknown>>;
+    const remediations = await this.db.all<Record<string, unknown>>(
+      `SELECT id, title, domain, action_type, target, status, created_at
+       FROM remediations WHERE org_id = $1 AND created_at >= $2 ORDER BY created_at DESC`,
+      [params.orgId, sinceIso]
+    );
 
     const filteredIncidents =
       params.reportType === 'ai_agent'
@@ -326,14 +324,12 @@ export class ReportingAndNotificationService {
 
     const markdownContent = mdLines.join('\n');
 
-    this.db
-      .prepare(
-        `INSERT INTO reports (
-          id, org_id, project_id, report_type, title, summary,
-          content_json, markdown_content, created_by, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      )
-      .run(
+    await this.db.run(
+      `INSERT INTO reports (
+        id, org_id, project_id, report_type, title, summary,
+        content_json, markdown_content, created_by, created_at
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+      [
         reportId,
         params.orgId,
         params.projectId ?? null,
@@ -343,8 +339,9 @@ export class ReportingAndNotificationService {
         JSON.stringify(contentJson),
         markdownContent,
         params.createdBy,
-        now.toISOString()
-      );
+        now.toISOString(),
+      ]
+    );
 
     let deliveries: Array<Record<string, unknown>> = [];
     if (params.deliverToChannels) {
@@ -378,9 +375,10 @@ export class ReportingAndNotificationService {
     summary: string;
     payload: Record<string, unknown>;
   }) {
-    const channels = this.db
-      .prepare(`SELECT * FROM notification_channels WHERE org_id = ? AND enabled = 1`)
-      .all(params.orgId) as Array<Record<string, unknown>>;
+    const channels = await this.db.all<Record<string, unknown>>(
+      `SELECT * FROM notification_channels WHERE org_id = $1 AND enabled = 1`,
+      [params.orgId]
+    );
 
     const results: Array<Record<string, unknown>> = [];
     for (const ch of channels) {
@@ -410,16 +408,17 @@ export class ReportingAndNotificationService {
   }
 
   async testChannel(orgId: string, channelId: string) {
-    const ch = this.db
-      .prepare(`SELECT * FROM notification_channels WHERE id = ? AND org_id = ?`)
-      .get(channelId, orgId) as Record<string, unknown> | undefined;
+    const ch = await this.db.get<Record<string, unknown>>(
+      `SELECT * FROM notification_channels WHERE id = $1 AND org_id = $2`,
+      [channelId, orgId]
+    );
     if (!ch) {
       throw Object.assign(new Error('Notification channel not found'), { statusCode: 404 });
     }
     const rawConfig = JSON.parse(
       decryptSecret(String(ch.config_enc), this.config.masterSecret)
     ) as Record<string, unknown>;
-    const scores = this.scoring.getLatestScores(orgId);
+    const scores = await this.scoring.getLatestScores(orgId);
 
     return this.deliverToChannel({
       orgId,
@@ -646,14 +645,12 @@ export class ReportingAndNotificationService {
       errorMessage = (err as Error).message;
     }
 
-    this.db
-      .prepare(
-        `INSERT INTO notification_deliveries (
-          id, org_id, channel_id, channel_type, event_ref, status,
-          http_status, error_message, payload_preview, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      )
-      .run(
+    await this.db.run(
+      `INSERT INTO notification_deliveries (
+        id, org_id, channel_id, channel_type, event_ref, status,
+        http_status, error_message, payload_preview, created_at
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+      [
         deliveryId,
         params.orgId,
         params.channelId,
@@ -663,20 +660,20 @@ export class ReportingAndNotificationService {
         httpStatus,
         errorMessage,
         JSON.stringify(previewObj).slice(0, 1000),
-        now
-      );
+        now,
+      ]
+    );
 
-    this.db
-      .prepare(
-        `UPDATE notification_channels SET integration_status = ?, last_error = ?, updated_at = ?
-         WHERE id = ?`
-      )
-      .run(
+    await this.db.run(
+      `UPDATE notification_channels SET integration_status = $1, last_error = $2, updated_at = $3
+       WHERE id = $4`,
+      [
         status === 'pending_credentials' ? 'pending_credentials' : status === 'failed' ? 'degraded' : 'connected',
         errorMessage,
         now,
-        params.channelId
-      );
+        params.channelId,
+      ]
+    );
 
     const record = {
       id: deliveryId,
@@ -745,20 +742,22 @@ export class ReportingAndNotificationService {
     }
   }
 
-  listReports(orgId: string, limit = 50) {
-    const rows = this.db
-      .prepare(`SELECT * FROM reports WHERE org_id = ? ORDER BY created_at DESC LIMIT ?`)
-      .all(orgId, limit) as Array<Record<string, unknown>>;
+  async listReports(orgId: string, limit = 50) {
+    const rows = await this.db.all<Record<string, unknown>>(
+      `SELECT * FROM reports WHERE org_id = $1 ORDER BY created_at DESC LIMIT $2`,
+      [orgId, limit]
+    );
     return rows.map((r) => ({
       ...r,
       content: JSON.parse(String(r.content_json ?? '{}')),
     }));
   }
 
-  getReport(orgId: string, reportId: string) {
-    const r = this.db
-      .prepare(`SELECT * FROM reports WHERE id = ? AND org_id = ?`)
-      .get(reportId, orgId) as Record<string, unknown> | undefined;
+  async getReport(orgId: string, reportId: string) {
+    const r = await this.db.get<Record<string, unknown>>(
+      `SELECT * FROM reports WHERE id = $1 AND org_id = $2`,
+      [reportId, orgId]
+    );
     if (!r) return null;
     return {
       ...r,
@@ -766,14 +765,13 @@ export class ReportingAndNotificationService {
     };
   }
 
-  exportIncidentsCsv(orgId: string): string {
-    const rows = this.db
-      .prepare(
-        `SELECT id, domain, severity, confidence, status, threat_category, affected_assets_json, root_cause, created_at
-         FROM incidents WHERE org_id = ? ORDER BY created_at DESC`
-      )
-      .all(orgId) as Array<Record<string, unknown>>;
-    const scores = this.scoring.getLatestScores(orgId);
+  async exportIncidentsCsv(orgId: string): Promise<string> {
+    const rows = await this.db.all<Record<string, unknown>>(
+      `SELECT id, domain, severity, confidence, status, threat_category, affected_assets_json, root_cause, created_at
+       FROM incidents WHERE org_id = $1 ORDER BY created_at DESC`,
+      [orgId]
+    );
+    const scores = await this.scoring.getLatestScores(orgId);
     const header = [
       'Timestamp',
       'Incident ID',
@@ -807,32 +805,30 @@ export class ReportingAndNotificationService {
     return [header, ...lines].join('\n');
   }
 
-  exportWorkbookXlsx(orgId: string): Buffer {
-    const scores = this.scoring.getLatestScores(orgId);
-    const org = this.db
-      .prepare(`SELECT name, operating_mode, fail_mode FROM organizations WHERE id = ?`)
-      .get(orgId) as { name: string; operating_mode: string; fail_mode: string } | undefined;
+  async exportWorkbookXlsx(orgId: string): Promise<Buffer> {
+    const scores = await this.scoring.getLatestScores(orgId);
+    const org = await this.db.get<{ name: string; operating_mode: string; fail_mode: string }>(
+      `SELECT name, operating_mode, fail_mode FROM organizations WHERE id = $1`,
+      [orgId]
+    );
 
-    const incidents = this.db
-      .prepare(
-        `SELECT id, domain, severity, confidence, status, threat_category, affected_assets_json, root_cause, recommended_fixes_json, fix_patch_json, created_at
-         FROM incidents WHERE org_id = ? ORDER BY created_at DESC LIMIT 200`
-      )
-      .all(orgId) as Array<Record<string, unknown>>;
+    const incidents = await this.db.all<Record<string, unknown>>(
+      `SELECT id, domain, severity, confidence, status, threat_category, affected_assets_json, root_cause, recommended_fixes_json, fix_patch_json, created_at
+       FROM incidents WHERE org_id = $1 ORDER BY created_at DESC LIMIT 200`,
+      [orgId]
+    );
 
-    const scans = this.db
-      .prepare(
-        `SELECT id, target_url, scan_mode, checks_executed, vulnerabilities_found, auto_fixed_count, status, completed_at
-         FROM vulnerability_scans WHERE org_id = ? ORDER BY completed_at DESC LIMIT 100`
-      )
-      .all(orgId) as Array<Record<string, unknown>>;
+    const scans = await this.db.all<Record<string, unknown>>(
+      `SELECT id, target_url, scan_mode, checks_executed, vulnerabilities_found, auto_fixed_count, status, completed_at
+       FROM vulnerability_scans WHERE org_id = $1 ORDER BY completed_at DESC LIMIT 100`,
+      [orgId]
+    );
 
-    const changes = this.db
-      .prepare(
-        `SELECT domain, previous_score, new_score, delta, reason, created_at
-         FROM score_changes WHERE org_id = ? ORDER BY created_at DESC LIMIT 200`
-      )
-      .all(orgId) as Array<Record<string, unknown>>;
+    const changes = await this.db.all<Record<string, unknown>>(
+      `SELECT domain, previous_score, new_score, delta, reason, created_at
+       FROM score_changes WHERE org_id = $1 ORDER BY created_at DESC LIMIT 200`,
+      [orgId]
+    );
 
     return buildXlsxWorkbook([
       {
@@ -931,9 +927,10 @@ export class ReportingAndNotificationService {
     ]);
   }
 
-  listDeliveries(orgId: string, limit = 100) {
-    return this.db
-      .prepare(`SELECT * FROM notification_deliveries WHERE org_id = ? ORDER BY created_at DESC LIMIT ?`)
-      .all(orgId, limit);
+  async listDeliveries(orgId: string, limit = 100) {
+    return this.db.all<Record<string, unknown>>(
+      `SELECT * FROM notification_deliveries WHERE org_id = $1 ORDER BY created_at DESC LIMIT $2`,
+      [orgId, limit]
+    );
   }
 }

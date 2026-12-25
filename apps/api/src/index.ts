@@ -10,6 +10,9 @@ async function main() {
     `[AEGIS] Central Security API & Gateway listening on http://${services.config.host}:${services.config.port}`
   );
   console.log(
+    `[AEGIS] Database Engine: ${services.db.engine} (TimescaleDB=${services.db.timescaledbEnabled}${services.db.timescaleVersion ? ` v${services.db.timescaleVersion}` : ''})`
+  );
+  console.log(
     `[AEGIS] Platform Owner login seed: ${services.config.platformOwnerEmail}`
   );
 }

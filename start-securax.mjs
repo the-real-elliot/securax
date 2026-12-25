@@ -16,7 +16,7 @@ const forceRebuild = args.has('--rebuild');
 const majorNode = Number(process.versions.node.split('.')[0] ?? 0);
 if (majorNode < 22) {
   console.error(
-    `[SECURAX] Node.js v22+ is required (built-in node:sqlite). Detected v${process.versions.node}.`
+    `[SECURAX] Node.js v22+ is required. Detected v${process.versions.node}.`
   );
   process.exit(1);
 }

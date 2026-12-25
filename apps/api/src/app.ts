@@ -1,7 +1,6 @@
 import Fastify, { type FastifyInstance } from 'fastify';
 import cookie from '@fastify/cookie';
 import cors from '@fastify/cors';
-import type { DatabaseSync } from 'node:sqlite';
 import { ZodError } from 'zod';
 import type { DetectionFinding, NormalizedSecurityEvent } from '@aegis/shared';
 import { loadConfig, type AegisConfig } from './config.js';
@@ -26,8 +25,7 @@ import { TelemetryService } from './services/telemetry.js';
 
 export interface AegisServices {
   config: AegisConfig;
-  dbHandle: AegisDatabase;
-  db: DatabaseSync;
+  db: AegisDatabase;
   audit: AuditService;
   auth: AuthService;
   detection: DetectionEngine;
@@ -47,12 +45,14 @@ export async function buildApp(
   configOverrides: Partial<AegisConfig> = {}
 ): Promise<{ app: FastifyInstance; services: AegisServices }> {
   const config = loadConfig(configOverrides);
-  const dbHandle = openDatabase(config.dbPath);
-  const db = dbHandle.db;
+  const db = await openDatabase({
+    databaseUrl: config.databaseUrl,
+    pgDataDir: config.pgDataDir,
+  });
 
   const audit = new AuditService(db);
   const auth = new AuthService(db, config, audit);
-  auth.seedPlatformOwnerIfMissing();
+  await auth.seedPlatformOwnerIfMissing();
 
   const detection = new DetectionEngine(db);
   const scoring = new RiskScoringService(db);
@@ -80,7 +80,6 @@ export async function buildApp(
 
   const services: AegisServices = {
     config,
-    dbHandle,
     db,
     audit,
     auth,
@@ -141,6 +140,12 @@ export async function buildApp(
     status: 'ok',
     service: 'securax-central-security-api',
     version: '2.0.0',
+    database: {
+      engine: db.engine,
+      timescaledbEnabled: db.timescaledbEnabled,
+      timescaleVersion: db.timescaleVersion,
+      hypertables: db.hypertables,
+    },
     timestamp: new Date().toISOString(),
   }));
 
@@ -168,7 +173,7 @@ export async function buildApp(
 
   app.addHook('onClose', async () => {
     scheduler.stop();
-    dbHandle.close();
+    await db.close();
   });
 
   return { app, services };

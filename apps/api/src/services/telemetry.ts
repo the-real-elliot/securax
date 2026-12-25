@@ -1,10 +1,10 @@
-import type { DatabaseSync } from 'node:sqlite';
 import type {
   DetectionFinding,
   EventSourceType,
   NormalizedSecurityEvent,
   SecurityDomain,
 } from '@aegis/shared';
+import type { AegisDatabase } from '../db/database.js';
 import { generateId } from '../lib/crypto.js';
 import { securityEventBus } from '../lib/events-bus.js';
 import type { CentralAiSecurityAnalyst } from './analyst.js';
@@ -63,26 +63,28 @@ export interface IngestTelemetryItemInput {
 
 export class TelemetryService {
   constructor(
-    private readonly db: DatabaseSync,
+    private readonly db: AegisDatabase,
     private readonly detection: DetectionEngine,
     private readonly analyst: CentralAiSecurityAnalyst,
     private readonly queue: BackgroundJobQueue
   ) {}
 
-  resolveProjectId(orgId: string, explicitProjectId?: string | null): string {
+  async resolveProjectId(orgId: string, explicitProjectId?: string | null): Promise<string> {
     if (explicitProjectId) {
-      const proj = this.db
-        .prepare(`SELECT id FROM projects WHERE id = ? AND org_id = ?`)
-        .get(explicitProjectId, orgId) as { id: string } | undefined;
+      const proj = await this.db.get<{ id: string }>(
+        `SELECT id FROM projects WHERE id = $1 AND org_id = $2`,
+        [explicitProjectId, orgId]
+      );
       if (!proj) {
         throw Object.assign(new Error('Project not found in organization'), { statusCode: 404 });
       }
       return proj.id;
     }
 
-    const first = this.db
-      .prepare(`SELECT id FROM projects WHERE org_id = ? ORDER BY created_at ASC LIMIT 1`)
-      .get(orgId) as { id: string } | undefined;
+    const first = await this.db.get<{ id: string }>(
+      `SELECT id FROM projects WHERE org_id = $1 ORDER BY created_at ASC LIMIT 1`,
+      [orgId]
+    );
     if (!first) {
       throw Object.assign(new Error('No project registered for organization'), { statusCode: 404 });
     }
@@ -103,33 +105,24 @@ export class TelemetryService {
     const eventIds: string[] = [];
     const allFindings: DetectionFinding[] = [];
 
-    const insertEvent = this.db.prepare(`
-      INSERT INTO security_events (
-        id, org_id, project_id, asset_id, source_type, domain, service_name,
-        actor_id, actor_type, session_id, source_ip, resource_id, trace_id,
-        method, path, status_code, action, outcome, raw_summary, attributes_json,
-        prompt_injection_sanitized, timestamp, ingested_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `);
-
     for (const item of items) {
-      const projectId = this.resolveProjectId(orgId, item.projectId ?? defaultProjectId);
+      const projectId = await this.resolveProjectId(orgId, item.projectId ?? defaultProjectId);
       const domain = inferDomain(item.sourceType, item.domain);
       const serviceName = item.serviceName || 'unknown-service';
 
       let assetId = item.assetId ?? null;
       if (!assetId) {
-        const matchedAsset = this.db
-          .prepare(
-            `SELECT id FROM assets WHERE org_id = ? AND project_id = ? AND (identifier = ? OR name = ?) LIMIT 1`
-          )
-          .get(orgId, projectId, serviceName, serviceName) as { id: string } | undefined;
+        const matchedAsset = await this.db.get<{ id: string }>(
+          `SELECT id FROM assets WHERE org_id = $1 AND project_id = $2 AND (identifier = $3 OR name = $4) LIMIT 1`,
+          [orgId, projectId, serviceName, serviceName]
+        );
         assetId = matchedAsset?.id ?? null;
       }
       if (assetId) {
-        this.db
-          .prepare(`UPDATE assets SET last_seen_at = ? WHERE id = ? AND org_id = ?`)
-          .run(now, assetId, orgId);
+        await this.db.run(
+          `UPDATE assets SET last_seen_at = $1 WHERE id = $2 AND org_id = $3`,
+          [now, assetId, orgId]
+        );
       }
 
       const rawCombined = `${item.rawSummary ?? ''} ${JSON.stringify(item.attributes ?? {})}`;
@@ -161,30 +154,38 @@ export class TelemetryService {
         ingestedAt: now,
       };
 
-      insertEvent.run(
-        event.id,
-        event.orgId,
-        event.projectId,
-        event.assetId,
-        event.sourceType,
-        event.domain,
-        event.serviceName,
-        event.actorId,
-        event.actorType,
-        event.sessionId,
-        event.sourceIp,
-        event.resourceId,
-        event.traceId,
-        event.method,
-        event.path,
-        event.statusCode,
-        event.action,
-        event.outcome,
-        event.rawSummary,
-        JSON.stringify(event.attributes),
-        event.promptInjectionSanitized ? 1 : 0,
-        event.timestamp,
-        event.ingestedAt
+      await this.db.run(
+        `INSERT INTO security_events (
+          id, org_id, project_id, asset_id, source_type, domain, service_name,
+          actor_id, actor_type, session_id, source_ip, resource_id, trace_id,
+          method, path, status_code, action, outcome, raw_summary, attributes_json,
+          prompt_injection_sanitized, timestamp, ingested_at
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23)`,
+        [
+          event.id,
+          event.orgId,
+          event.projectId,
+          event.assetId,
+          event.sourceType,
+          event.domain,
+          event.serviceName,
+          event.actorId,
+          event.actorType,
+          event.sessionId,
+          event.sourceIp,
+          event.resourceId,
+          event.traceId,
+          event.method,
+          event.path,
+          event.statusCode,
+          event.action,
+          event.outcome,
+          event.rawSummary,
+          JSON.stringify(event.attributes),
+          event.promptInjectionSanitized ? 1 : 0,
+          event.timestamp,
+          event.ingestedAt,
+        ]
       );
 
       eventIds.push(event.id);
@@ -196,14 +197,15 @@ export class TelemetryService {
         data: event,
       });
 
-      const projRow = this.db
-        .prepare(`SELECT registered_routes_json FROM projects WHERE id = ? AND org_id = ?`)
-        .get(projectId, orgId) as { registered_routes_json: string } | undefined;
+      const projRow = await this.db.get<{ registered_routes_json: string }>(
+        `SELECT registered_routes_json FROM projects WHERE id = $1 AND org_id = $2`,
+        [projectId, orgId]
+      );
       const registeredRoutes = projRow
         ? (JSON.parse(projRow.registered_routes_json) as string[])
         : [];
 
-      const findings = this.detection.analyzeEvent(event, { registeredRoutes });
+      const findings = await this.detection.analyzeEvent(event, { registeredRoutes });
       allFindings.push(...findings);
 
       for (const f of findings) {
@@ -218,15 +220,16 @@ export class TelemetryService {
 
       if (findings.length > 0 && assetId) {
         const hasCritical = findings.some((f) => f.severity === 'critical');
-        this.db
-          .prepare(`UPDATE assets SET status = ? WHERE id = ? AND org_id = ?`)
-          .run(hasCritical ? 'critical' : 'at_risk', assetId, orgId);
+        await this.db.run(
+          `UPDATE assets SET status = $1 WHERE id = $2 AND org_id = $3`,
+          [hasCritical ? 'critical' : 'at_risk', assetId, orgId]
+        );
       }
 
       if (options.syncAnalyze) {
         await this.analyst.investigateFindings({ event, findings });
       } else {
-        this.queue.enqueue(orgId, 'investigate_event', {
+        await this.queue.enqueue(orgId, 'investigate_event', {
           event,
           findings,
         });
@@ -240,9 +243,6 @@ export class TelemetryService {
     };
   }
 
-  /**
-   * Normalizes OpenTelemetry OTLP/JSON resourceSpans / resourceLogs payloads.
-   */
   normalizeOtelPayload(payload: Record<string, unknown>): IngestTelemetryItemInput[] {
     const out: IngestTelemetryItemInput[] = [];
 
@@ -256,7 +256,10 @@ export class TelemetryService {
       for (const ss of scopeSpans) {
         const spans = (ss.spans as Array<Record<string, unknown>>) ?? [];
         for (const span of spans) {
-          const attrs = { ...resourceAttrs, ...this.otelAttrsToMap((span.attributes as Array<Record<string, unknown>>) ?? []) };
+          const attrs = {
+            ...resourceAttrs,
+            ...this.otelAttrsToMap((span.attributes as Array<Record<string, unknown>>) ?? []),
+          };
           const status = span.status as Record<string, unknown> | undefined;
           const isError = status?.code === 2 || status?.code === 'STATUS_CODE_ERROR';
           out.push({
@@ -268,7 +271,8 @@ export class TelemetryService {
             sourceIp: typeof attrs['net.peer.ip'] === 'string' ? attrs['net.peer.ip'] : null,
             method: typeof attrs['http.method'] === 'string' ? attrs['http.method'] : null,
             path: typeof attrs['http.target'] === 'string' ? attrs['http.target'] : null,
-            statusCode: typeof attrs['http.status_code'] === 'number' ? attrs['http.status_code'] : null,
+            statusCode:
+              typeof attrs['http.status_code'] === 'number' ? attrs['http.status_code'] : null,
             action: String(span.name ?? 'otel.span'),
             outcome: isError ? 'failure' : 'success',
             rawSummary: `${serviceName} span ${String(span.name ?? '')} ${JSON.stringify(attrs).slice(0, 400)}`,
@@ -288,15 +292,21 @@ export class TelemetryService {
       for (const sl of scopeLogs) {
         const records = (sl.logRecords as Array<Record<string, unknown>>) ?? [];
         for (const rec of records) {
-          const attrs = { ...resourceAttrs, ...this.otelAttrsToMap((rec.attributes as Array<Record<string, unknown>>) ?? []) };
-          const bodyVal = (rec.body as Record<string, unknown>)?.stringValue ?? JSON.stringify(rec.body ?? '');
+          const attrs = {
+            ...resourceAttrs,
+            ...this.otelAttrsToMap((rec.attributes as Array<Record<string, unknown>>) ?? []),
+          };
+          const bodyVal =
+            (rec.body as Record<string, unknown>)?.stringValue ?? JSON.stringify(rec.body ?? '');
           out.push({
             sourceType: 'opentelemetry',
             domain: 'backend',
             serviceName,
             traceId: typeof rec.traceId === 'string' ? rec.traceId : null,
             action: String(rec.severityText ?? 'otel.log'),
-            outcome: /ERR|FATAL|CRITICAL/i.test(String(rec.severityText ?? '')) ? 'failure' : 'unknown',
+            outcome: /ERR|FATAL|CRITICAL/i.test(String(rec.severityText ?? ''))
+              ? 'failure'
+              : 'unknown',
             rawSummary: String(bodyVal),
             attributes: attrs,
           });
@@ -319,17 +329,17 @@ export class TelemetryService {
     return map;
   }
 
-  listEvents(orgId: string, filters: { domain?: string; limit?: number } = {}) {
+  async listEvents(orgId: string, filters: { domain?: string; limit?: number } = {}) {
     const limit = Math.min(200, filters.limit ?? 80);
     const rows = filters.domain
-      ? (this.db
-          .prepare(
-            `SELECT * FROM security_events WHERE org_id = ? AND domain = ? ORDER BY timestamp DESC LIMIT ?`
-          )
-          .all(orgId, filters.domain, limit) as Array<Record<string, unknown>>)
-      : (this.db
-          .prepare(`SELECT * FROM security_events WHERE org_id = ? ORDER BY timestamp DESC LIMIT ?`)
-          .all(orgId, limit) as Array<Record<string, unknown>>);
+      ? await this.db.all<Record<string, unknown>>(
+          `SELECT * FROM security_events WHERE org_id = $1 AND domain = $2 ORDER BY timestamp DESC LIMIT $3`,
+          [orgId, filters.domain, limit]
+        )
+      : await this.db.all<Record<string, unknown>>(
+          `SELECT * FROM security_events WHERE org_id = $1 ORDER BY timestamp DESC LIMIT $2`,
+          [orgId, limit]
+        );
     return rows.map((r) => ({
       ...r,
       attributes: JSON.parse(String(r.attributes_json ?? '{}')),
@@ -337,13 +347,67 @@ export class TelemetryService {
     }));
   }
 
-  listFindings(orgId: string, limit = 100) {
-    const rows = this.db
-      .prepare(`SELECT * FROM detection_findings WHERE org_id = ? ORDER BY detected_at DESC LIMIT ?`)
-      .all(orgId, limit) as Array<Record<string, unknown>>;
+  async listFindings(orgId: string, limit = 100) {
+    const rows = await this.db.all<Record<string, unknown>>(
+      `SELECT * FROM detection_findings WHERE org_id = $1 ORDER BY detected_at DESC LIMIT $2`,
+      [orgId, limit]
+    );
     return rows.map((r) => ({
       ...r,
       evidence: JSON.parse(String(r.evidence_json ?? '{}')),
     }));
+  }
+
+  async getTimeSeriesMetrics(orgId: string, bucketMinutes = 60, hours = 24) {
+    const safeMinutes = Math.max(1, Math.min(1440, Math.floor(bucketMinutes)));
+    const safeHours = Math.max(1, Math.min(720, Math.floor(hours)));
+    const sinceIso = new Date(Date.now() - safeHours * 3600_000).toISOString();
+
+    const bucketExprEvents = this.db.timescaledbEnabled
+      ? `time_bucket('${safeMinutes} minutes', timestamp)`
+      : `date_trunc('hour', timestamp)`;
+    const bucketExprGw = this.db.timescaledbEnabled
+      ? `time_bucket('${safeMinutes} minutes', created_at)`
+      : `date_trunc('hour', created_at)`;
+
+    const eventBuckets = await this.db.all<{
+      bucket: string;
+      total_events: number;
+      blocked_or_failed: number;
+    }>(
+      `SELECT ${bucketExprEvents} as bucket,
+              COUNT(*)::int as total_events,
+              COALESCE(SUM(CASE WHEN outcome IN ('blocked', 'failure', 'throttled') THEN 1 ELSE 0 END), 0)::int as blocked_or_failed
+       FROM security_events
+       WHERE org_id = $1 AND timestamp >= $2
+       GROUP BY bucket
+       ORDER BY bucket DESC`,
+      [orgId, sinceIso]
+    );
+
+    const gatewayBuckets = await this.db.all<{
+      bucket: string;
+      total_requests: number;
+      enforced_requests: number;
+      avg_latency_ms: number;
+    }>(
+      `SELECT ${bucketExprGw} as bucket,
+              COUNT(*)::int as total_requests,
+              COALESCE(SUM(CASE WHEN decision != 'ALLOW' THEN 1 ELSE 0 END), 0)::int as enforced_requests,
+              COALESCE(ROUND(AVG(latency_ms)::numeric, 2), 0)::double precision as avg_latency_ms
+       FROM gateway_requests
+       WHERE org_id = $1 AND created_at >= $2
+       GROUP BY bucket
+       ORDER BY bucket DESC`,
+      [orgId, sinceIso]
+    );
+
+    return {
+      engine: this.db.engine,
+      timescaledbEnabled: this.db.timescaledbEnabled,
+      bucketMode: this.db.timescaledbEnabled ? `time_bucket(${safeMinutes}m)` : 'date_trunc(hour)',
+      eventBuckets,
+      gatewayBuckets,
+    };
   }
 }

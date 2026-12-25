@@ -41,7 +41,8 @@ export interface AegisConfig {
   port: number;
   host: string;
   nodeEnv: string;
-  dbPath: string;
+  databaseUrl: string | null;
+  pgDataDir: string;
   masterSecret: string;
   jwtSecret: string;
   gatewaySigningSecret: string;
@@ -92,7 +93,8 @@ export function loadConfig(overrides: Partial<AegisConfig> = {}): AegisConfig {
     port: Number(process.env.PORT ?? 4000),
     host: process.env.HOST ?? '0.0.0.0',
     nodeEnv: process.env.NODE_ENV ?? 'development',
-    dbPath: process.env.AEGIS_DB_PATH ?? resolve(process.cwd(), 'data/aegis.db'),
+    databaseUrl: process.env.DATABASE_URL?.trim() || null,
+    pgDataDir: process.env.AEGIS_PG_DATA_DIR?.trim() || resolve(process.cwd(), 'data/pgdata'),
     masterSecret: requireOrEphemeralSecret('AEGIS_MASTER_SECRET'),
     jwtSecret: requireOrEphemeralSecret('AEGIS_JWT_SECRET'),
     gatewaySigningSecret: requireOrEphemeralSecret('AEGIS_GATEWAY_SIGNING_SECRET'),
