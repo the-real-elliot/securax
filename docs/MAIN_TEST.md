@@ -16,7 +16,7 @@ SECURAX is a unified web application and infrastructure security platform built 
 | Verification Area | Scope Covered | Result | Key Metrics |
 | --- | --- | --- | --- |
 | **TypeScript & Production Build** | `@aegis/shared`, `@aegis/sdk`, `@aegis/api`, `@aegis/web` | **PASS** | `0` compiler or Next.js build errors |
-| **Backend & Security Unit/Integration Tests** | Auth, RBAC, Gateway Proxy, SSRF, SDK, Scanner, BYOK AI | **PASS** | `6/6` test files, `15/15` tests passed |
+| **Backend & Security Unit/Integration Tests** | Auth, RBAC, Gateway Proxy, 72-Rule Matrix, Hard Evasions, SSRF, SDK, Scanner, BYOK AI | **PASS** | `7/7` test files, `18/18` tests passed |
 | **Threat Detection Accuracy Benchmark** | 16 malicious vectors + 10 benign workflows | **PASS** | `100.0%` Precision · `100.0%` Recall · `100.0%` F1 (`0` FP, `0` FN) |
 | **Software Supply-Chain Audit (`npm audit`)** | All workspace dependencies (`zod` upgraded to `^4.6.7`) | **PASS** | `0` vulnerabilities (`0` critical/high/moderate/low) |
 | **End-to-End Browser & API Verification** | All 14 live workflows across `/`, `/docs`, `/login`, `/dashboard`, `/platform` | **PASS** | `14/14` scenarios passed · `0` console/page/5xx/4xx errors |
@@ -48,25 +48,28 @@ SECURAX is a unified web application and infrastructure security platform built 
 
 ## 3. All Automated Tests Executed & Observed Results
 
-### 3.1 Backend, Security & Benchmark Suites (`npm test` — 6/6 Files · 15/15 Passed)
+### 3.1 Backend, Security & Benchmark Suites (`npm test` — 7/7 Files · 18/18 Passed)
 
 | Test File | Test Case Verified | Duration | Result |
 | --- | --- | ---: | --- |
-| `security.test.ts` | Organization registration, tenant isolation, RBAC & /platform admin separation | 913 ms | **PASS** |
-| `security.test.ts` | Scoped API keys, HMAC-SHA256 request signing & nonce replay protection | 194 ms | **PASS** |
-| `security.test.ts` | SSRF private IP & cloud metadata blocking on projects and webhook channels | 237 ms | **PASS** |
-| `security.test.ts` | Live reverse proxy interception, signed X-Aegis-Context, SQLi block & response secret redaction | 850 ms | **PASS** |
-| `security.test.ts` | Multi-domain detection, AI Analyst prompt-injection defense, OBSERVE/ASSIST/AUTONOMOUS + rollback + kill switch + honest scoring | 658 ms | **PASS** |
-| `security.test.ts` | Report generation, HMAC-signed webhook delivery & pending external credential honesty | 205 ms | **PASS** |
-| `security.test.ts` | Untrusted CORS rejection without HTTP 500, explicit sourceIp preservation & logout cookie clearing | 398 ms | **PASS** |
-| `gateway-and-self-pentest.test.ts` | Hardened gateway proxy vs XFF spoofing, path-traversal bypass, smuggling & fail-open vs fail-closed modes | 7114 ms | **PASS** |
-| `gateway-and-self-pentest.test.ts` | Platform self-pentest: session revocation, brute-force lockout, project isolation, IPv6/SSRF bypass, CSV injection & AI defense | 2979 ms | **PASS** |
-| `automation-and-scanner.test.ts` | Live web/CDN vulnerability scan, inline virtual patches, 24/7 automation sweep & multi-sheet .xlsx export | 1103 ms | **PASS** |
-| `sdk-and-verification.test.ts` | @aegis/sdk live HTTP integration, AI tool guard block & autonomous incident verification on clean logs | 885 ms | **PASS** |
-| `detection-benchmark.test.ts` | Version-controlled OWASP Top 10, API Top 10, LLM Top 10 & MITRE ATT&CK rule library verification | 19 ms | **PASS** |
-| `detection-benchmark.test.ts` | Controlled attack & benign corpus benchmark: 16 TP, 0 FP, 0 FN, 10 TN (100.0% Precision/Recall/F1) | 1172 ms | **PASS** |
-| `detection-benchmark.test.ts` | Behavioral anomaly detection & multi-stage kill-chain correlation verification | 583 ms | **PASS** |
-| `ai-providers.test.ts` | BYOK AI provider auto-detection (OpenAI/Claude/Gemini/Groq), SSRF & tenant isolation, key test & enrichment | 484 ms | **PASS** |
+| `security.test.ts` | Organization registration, tenant isolation, RBAC & /platform admin separation | 806 ms | **PASS** |
+| `security.test.ts` | Scoped API keys, HMAC-SHA256 request signing & nonce replay protection | 212 ms | **PASS** |
+| `security.test.ts` | SSRF private IP & cloud metadata blocking on projects and webhook channels | 130 ms | **PASS** |
+| `security.test.ts` | Live reverse proxy interception, signed X-Aegis-Context, SQLi block & response secret redaction | 338 ms | **PASS** |
+| `security.test.ts` | Multi-domain detection, AI Analyst prompt-injection defense, OBSERVE/ASSIST/AUTONOMOUS + rollback + kill switch + honest scoring | 475 ms | **PASS** |
+| `security.test.ts` | Report generation, HMAC-signed webhook delivery & pending external credential honesty | 280 ms | **PASS** |
+| `security.test.ts` | Untrusted CORS rejection without HTTP 500, explicit sourceIp preservation & logout cookie clearing | 446 ms | **PASS** |
+| `gateway-and-self-pentest.test.ts` | Hardened gateway proxy vs XFF spoofing, path-traversal bypass, smuggling & fail-open vs fail-closed modes | 7255 ms | **PASS** |
+| `gateway-and-self-pentest.test.ts` | Platform self-pentest: session revocation, brute-force lockout, project isolation, IPv6/SSRF bypass, CSV injection & AI defense | 2139 ms | **PASS** |
+| `exhaustive-attacks.test.ts` | Exhaustive 72/72 rule matrix verification across all domains, behavioral detectors & multi-stage kill chains | 3410 ms | **PASS** |
+| `exhaustive-attacks.test.ts` | Hard WAF evasion bypasses, hex/octal/nip.io SSRF, live 302 IMDS redirect block, JWT kid/jku abuse & 0 FP tricky clean baseline | 704 ms | **PASS** |
+| `exhaustive-attacks.test.ts` | Live vulnerable CRM backend reverse proxy defense: pre-upstream block, response secret redaction, virtual patches, kill switch & GET /api/v1/reports/summary.md export | 537 ms | **PASS** |
+| `automation-and-scanner.test.ts` | Live web/CDN vulnerability scan, inline virtual patches, 24/7 automation sweep & multi-sheet .xlsx export | 1403 ms | **PASS** |
+| `sdk-and-verification.test.ts` | @aegis/sdk live HTTP integration, AI tool guard block & autonomous incident verification on clean logs | 924 ms | **PASS** |
+| `detection-benchmark.test.ts` | Version-controlled OWASP Top 10, API Top 10, LLM Top 10 & MITRE ATT&CK rule library verification | 25 ms | **PASS** |
+| `detection-benchmark.test.ts` | Controlled attack & benign corpus benchmark: 16 TP, 0 FP, 0 FN, 10 TN (100.0% Precision/Recall/F1) | 792 ms | **PASS** |
+| `detection-benchmark.test.ts` | Behavioral anomaly detection & multi-stage kill-chain correlation verification | 342 ms | **PASS** |
+| `ai-providers.test.ts` | BYOK AI provider auto-detection (OpenAI/Claude/Gemini/Groq), SSRF & tenant isolation, key test & enrichment | 673 ms | **PASS** |
 
 ### 3.2 Live End-to-End Browser & API Verification (`14/14` Scenarios)
 
@@ -81,7 +84,7 @@ SECURAX is a unified web application and infrastructure security platform built 
 | **07** | 24/7 Scanner & Automation (Scanner & Findings) | Ran vulnerability scan, executed full 24/7 automation cycle, updated and persisted schedule/contact settings. | **PASS** |
 | **08** | Telemetry & Domain Slices (Telemetry & Infra) | Ingested custom database audit event and filtered AI Agent, Backend/DB, Cloud/CDN, and Web/API views. | **PASS** |
 | **09** | Policies & Containment (Policies & Remediation) | Approved mitigation, rolled back restriction, created custom policy rule, and engaged/released Emergency Shutdown. | **PASS** |
-| **10** | Reporting & Exports (Reports & Alerts) | Generated snapshot report, downloaded valid .xlsx (PK header) and .csv files, added & tested email channel. | **PASS** |
+| **10** | Reporting & Exports (Reports & Alerts) | Generated snapshot report, downloaded valid .xlsx (PK header), summary .md Markdown report, and .csv exports, added & tested email channel. | **PASS** |
 | **11** | Infrastructure & BYOK Keys (Integrations & Config) | Added staging project, connected database asset, generated scoped API key, added & deleted Ollama BYOK key. | **PASS** |
 | **12** | Immutable Audit Trail (Audit History) | Searched immutable organization audit history and verified logged mutations. | **PASS** |
 | **13** | Session Lifecycle (Sign Out & Sign In) | Logged out cleanly, confirmed redirect to /login?mode=login, and signed back in successfully. | **PASS** |
