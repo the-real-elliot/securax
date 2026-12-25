@@ -1,0 +1,21 @@
+{
+  "name": "aegis-security-platform",
+  "version": "1.0.0",
+  "private": true,
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "dev:api": "npm run dev --workspace=@aegis/api",
+    "dev:web": "npm run dev --workspace=@aegis/web",
+    "build": "npm run build --workspace=@aegis/shared && npm run build --workspace=@aegis/sdk && npm run build --workspace=@aegis/api && npm run build --workspace=@aegis/web",
+    "typecheck": "npm run typecheck --workspace=@aegis/shared && npm run typecheck --workspace=@aegis/sdk && npm run typecheck --workspace=@aegis/api && npm run typecheck --workspace=@aegis/web",
+    "test": "npm run test --workspace=@aegis/api",
+    "test:security": "npm run test:security --workspace=@aegis/api"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.2"
+  }
+}

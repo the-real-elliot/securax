@@ -1,0 +1,51 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: aegis
+      POSTGRES_PASSWORD: aegis_change_me
+      POSTGRES_DB: aegis
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    command: ["redis-server", "--appendonly", "yes"]
+
+  aegis-api:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.api
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+      AEGIS_MASTER_SECRET: ${AEGIS_MASTER_SECRET}
+      AEGIS_JWT_SECRET: ${AEGIS_JWT_SECRET}
+      AEGIS_GATEWAY_SIGNING_SECRET: ${AEGIS_GATEWAY_SIGNING_SECRET}
+      AEGIS_FRONTEND_URL: http://localhost:3000
+      DATABASE_URL: postgresql://aegis:aegis_change_me@postgres:5432/aegis
+      REDIS_URL: redis://redis:6379
+    ports:
+      - "4000:4000"
+    depends_on:
+      - postgres
+      - redis
+
+  aegis-web:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.web
+    environment:
+      NEXT_PUBLIC_AEGIS_API_URL: http://localhost:4000
+    ports:
+      - "3000:3000"
+    depends_on:
+      - aegis-api
+
+volumes:
+  postgres_data:

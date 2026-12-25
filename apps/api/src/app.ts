@@ -1,0 +1,175 @@
+import Fastify, { type FastifyInstance } from 'fastify';
+import cookie from '@fastify/cookie';
+import cors from '@fastify/cors';
+import type { DatabaseSync } from 'node:sqlite';
+import { ZodError } from 'zod';
+import type { DetectionFinding, NormalizedSecurityEvent } from '@aegis/shared';
+import { loadConfig, type AegisConfig } from './config.js';
+import { openDatabase, type AegisDatabase } from './db/database.js';
+import { registerCustomerRoutes } from './routes/customer.js';
+import { registerGatewayAndTelemetryRoutes } from './routes/gateway-telemetry.js';
+import { registerPlatformRoutes } from './routes/platform.js';
+import { CentralAiSecurityAnalyst } from './services/analyst.js';
+import { AuditService } from './services/audit.js';
+import { AuthService } from './services/auth.js';
+import { DetectionEngine } from './services/detection.js';
+import { SecurityGatewayService } from './services/gateway.js';
+import { PolicyAndProtectionService } from './services/policy.js';
+import { BackgroundJobQueue } from './services/queue.js';
+import { ReportingAndNotificationService } from './services/reporting.js';
+import { VulnerabilityScannerService } from './services/scanner.js';
+import { AutomationSchedulerService } from './services/scheduler.js';
+import { RiskScoringService } from './services/scoring.js';
+import { TelemetryService } from './services/telemetry.js';
+
+export interface AegisServices {
+  config: AegisConfig;
+  dbHandle: AegisDatabase;
+  db: DatabaseSync;
+  audit: AuditService;
+  auth: AuthService;
+  detection: DetectionEngine;
+  scoring: RiskScoringService;
+  policy: PolicyAndProtectionService;
+  analyst: CentralAiSecurityAnalyst;
+  queue: BackgroundJobQueue;
+  telemetry: TelemetryService;
+  gateway: SecurityGatewayService;
+  reporting: ReportingAndNotificationService;
+  scanner: VulnerabilityScannerService;
+  scheduler: AutomationSchedulerService;
+}
+
+export async function buildApp(
+  configOverrides: Partial<AegisConfig> = {}
+): Promise<{ app: FastifyInstance; services: AegisServices }> {
+  const config = loadConfig(configOverrides);
+  const dbHandle = openDatabase(config.dbPath);
+  const db = dbHandle.db;
+
+  const audit = new AuditService(db);
+  const auth = new AuthService(db, config, audit);
+  auth.seedPlatformOwnerIfMissing();
+
+  const detection = new DetectionEngine(db);
+  const scoring = new RiskScoringService(db);
+  const policy = new PolicyAndProtectionService(db, audit, scoring);
+  const analyst = new CentralAiSecurityAnalyst(db, config, policy, scoring);
+  const queue = new BackgroundJobQueue(db);
+
+  queue.register('investigate_event', async (payload) => {
+    await analyst.investigateFindings({
+      event: payload.event as NormalizedSecurityEvent,
+      findings: (payload.findings as DetectionFinding[]) ?? [],
+    });
+  });
+
+  const telemetry = new TelemetryService(db, detection, analyst, queue);
+  const gateway = new SecurityGatewayService(db, config, detection, policy, analyst, queue);
+  const reporting = new ReportingAndNotificationService(db, config, scoring);
+  const scanner = new VulnerabilityScannerService(db, config, telemetry);
+  const scheduler = new AutomationSchedulerService(db, scanner, analyst, policy, reporting);
+
+  if (config.nodeEnv !== 'test') {
+    scheduler.start(60_000);
+  }
+
+  const services: AegisServices = {
+    config,
+    dbHandle,
+    db,
+    audit,
+    auth,
+    detection,
+    scoring,
+    policy,
+    analyst,
+    queue,
+    telemetry,
+    gateway,
+    reporting,
+    scanner,
+    scheduler,
+  };
+
+  const app = Fastify({
+    logger: config.nodeEnv !== 'test',
+    bodyLimit: 2 * 1024 * 1024, // 2 MB limit
+  });
+
+  // Security headers on every API response
+  app.addHook('onSend', async (_req, reply, payload) => {
+    reply.header('X-Content-Type-Options', 'nosniff');
+    reply.header('X-Frame-Options', 'DENY');
+    reply.header('Referrer-Policy', 'strict-origin-when-cross-origin');
+    reply.header('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    return payload;
+  });
+
+  // Preserve exact raw JSON body for HMAC request signature verification
+  app.addContentTypeParser('application/json', { parseAs: 'string' }, (req, body, done) => {
+    (req as unknown as { rawBody?: string }).rawBody = body as string;
+    if (!body || (body as string).trim() === '') {
+      done(null, {});
+      return;
+    }
+    try {
+      done(null, JSON.parse(body as string));
+    } catch (err) {
+      done(Object.assign(err as Error, { statusCode: 400 }), undefined);
+    }
+  });
+
+  await app.register(cookie);
+  await app.register(cors, {
+    origin: (origin, cb) => {
+      if (!origin) return cb(null, true);
+      if (
+        origin === config.frontendUrl ||
+        origin.startsWith('http://localhost:') ||
+        origin.startsWith('http://127.0.0.1:')
+      ) {
+        return cb(null, true);
+      }
+      cb(new Error('CORS origin not allowed'), false);
+    },
+    credentials: true,
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  });
+
+  app.get('/health', async () => ({
+    status: 'ok',
+    service: 'securax-central-security-api',
+    version: '2.0.0',
+    timestamp: new Date().toISOString(),
+  }));
+
+  registerCustomerRoutes(app, services);
+  registerGatewayAndTelemetryRoutes(app, services);
+  registerPlatformRoutes(app, services);
+
+  app.setErrorHandler((err, _req, reply) => {
+    if (err instanceof ZodError) {
+      return reply.code(400).send({
+        error: 'Validation failed',
+        issues: err.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
+      });
+    }
+    const statusCode = (err as { statusCode?: number }).statusCode ?? 500;
+    if (statusCode >= 500 && config.nodeEnv !== 'test') {
+      app.log.error(err);
+    }
+    return reply.code(statusCode).send({
+      error: statusCode >= 500 && config.nodeEnv === 'production'
+        ? 'Internal server error'
+        : (err as Error).message,
+    });
+  });
+
+  app.addHook('onClose', async () => {
+    scheduler.stop();
+    dbHandle.close();
+  });
+
+  return { app, services };
+}

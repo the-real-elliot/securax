@@ -1,0 +1,17 @@
+node_modules/
+dist/
+.next/
+out/
+data/
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.tsbuildinfo
+.env
+.env.local
+coverage/
+logs/
+__pycache__/
+*.pyc
+.DS_Store
