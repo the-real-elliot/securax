@@ -21,7 +21,7 @@ export function PostureMatrix({ scores, history, changes }: Props) {
   ];
 
   const colorFor = (v: number) =>
-    v >= 85 ? '#22c55e' : v >= 60 ? '#d97706' : '#dc2626';
+    v >= 85 ? '#72a58b' : v >= 60 ? '#b98a55' : '#b94a55';
 
   const statusTextFor = (v: number) =>
     v >= 85 ? 'Healthy' : v >= 60 ? 'Degraded' : 'Critical';
@@ -41,10 +41,10 @@ export function PostureMatrix({ scores, history, changes }: Props) {
   return (
     <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
       {/* Left: Posture Score & Domain Breakdown */}
-      <div className="rounded-lg border border-[#1d2028] bg-[#0b0c10] lg:col-span-7">
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#1d2028] px-5 py-4">
+      <div className="rounded-lg border border-[#222a34] bg-[#10141a] lg:col-span-7">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#222a34] px-5 py-4">
           <div>
-            <div className="font-mono-tech text-[11px] uppercase tracking-wider text-[#6b7280]">
+            <div className="font-mono-tech text-[11px] uppercase tracking-wider text-[#737d8a]">
               Security Posture Score
             </div>
             <div className="mt-1 flex items-baseline gap-2.5">
@@ -54,7 +54,7 @@ export function PostureMatrix({ scores, history, changes }: Props) {
               >
                 {scores.overallScore}
               </span>
-              <span className="font-mono-tech text-xs text-[#6b7280]">/ 100</span>
+              <span className="font-mono-tech text-xs text-[#737d8a]">/ 100</span>
               <span
                 className="rounded border px-1.5 py-0.5 font-mono-tech text-[10px] uppercase"
                 style={{
@@ -66,27 +66,39 @@ export function PostureMatrix({ scores, history, changes }: Props) {
                 {statusTextFor(scores.overallScore)}
               </span>
             </div>
-            <div className="mt-1 font-mono-tech text-[11px] text-[#6b7280]">
+            <div className="mt-1 font-mono-tech text-[11px] text-[#737d8a]">
               Updated {new Date(scores.calculatedAt).toLocaleTimeString()} · Mean across 7 planes
             </div>
           </div>
 
-          <div className="rounded border border-[#1d2028] bg-[#07080b] px-3 py-2">
-            <div className="mb-1 flex items-center justify-between font-mono-tech text-[10px] uppercase text-[#6b7280]">
+          <div className="rounded border border-[#222a34] bg-[#0b0e12] px-3 py-2">
+            <div className="mb-1 flex items-center justify-between font-mono-tech text-[10px] uppercase text-[#737d8a]">
               <span>Trend ({series.length} pts)</span>
-              <span className="tabular-nums text-[#a1a7b3]">0–100</span>
+              <span className="tabular-nums text-[#a9b0ba]">0–100</span>
             </div>
             <svg width="220" height="58" viewBox="0 0 300 76" className="block">
-              <line x1="12" y1="14" x2="288" y2="14" stroke="#1d2028" strokeDasharray="3 3" strokeWidth="1" />
-              <line x1="12" y1="40" x2="288" y2="40" stroke="#1d2028" strokeDasharray="3 3" strokeWidth="1" />
-              <line x1="12" y1="66" x2="288" y2="66" stroke="#2c313d" strokeWidth="1" />
+              <defs>
+                <linearGradient id="sx-posture-fill" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor={colorFor(scores.overallScore)} stopOpacity="0.22" />
+                  <stop offset="100%" stopColor={colorFor(scores.overallScore)} stopOpacity="0" />
+                </linearGradient>
+              </defs>
+              <line x1="12" y1="14" x2="288" y2="14" stroke="#222a34" strokeDasharray="3 3" strokeWidth="1" />
+              <line x1="12" y1="40" x2="288" y2="40" stroke="#222a34" strokeDasharray="3 3" strokeWidth="1" />
+              <line x1="12" y1="66" x2="288" y2="66" stroke="#323c49" strokeWidth="1" />
               {coords.length > 1 ? (
-                <polyline
-                  fill="none"
-                  stroke={colorFor(scores.overallScore)}
-                  strokeWidth="2"
-                  points={polylinePoints}
-                />
+                <>
+                  <polygon
+                    fill="url(#sx-posture-fill)"
+                    points={`${coords[0].x},66 ${polylinePoints} ${coords[coords.length - 1].x},66`}
+                  />
+                  <polyline
+                    fill="none"
+                    stroke={colorFor(scores.overallScore)}
+                    strokeWidth="2"
+                    points={polylinePoints}
+                  />
+                </>
               ) : (
                 <line
                   x1="12"
@@ -112,7 +124,7 @@ export function PostureMatrix({ scores, history, changes }: Props) {
         {/* Compact Domain Table */}
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="border-b border-[#1d2028] bg-[#111319] font-mono-tech text-[10px] uppercase tracking-wider text-[#6b7280]">
+            <thead className="border-b border-[#222a34] bg-[#171c23] font-mono-tech text-[10px] uppercase tracking-wider text-[#737d8a]">
               <tr>
                 <th className="px-5 py-2.5">Security Plane</th>
                 <th className="px-4 py-2.5">Status</th>
@@ -120,17 +132,17 @@ export function PostureMatrix({ scores, history, changes }: Props) {
                 <th className="px-5 py-2.5 text-right">Score</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#161820]">
+            <tbody className="divide-y divide-[#1a2028]">
               {domains.map((d) => {
                 const c = colorFor(d.val);
                 return (
-                  <tr key={d.key} className="hover:bg-[#111319]/60">
-                    <td className="px-5 py-2.5 font-medium text-[#f4f5f7]">{d.label}</td>
+                  <tr key={d.key} className="hover:bg-[#171c23]/60">
+                    <td className="px-5 py-2.5 font-medium text-[#edf0f4]">{d.label}</td>
                     <td className="px-4 py-2.5 font-mono-tech text-[11px]" style={{ color: c }}>
                       {statusTextFor(d.val)}
                     </td>
                     <td className="px-4 py-2.5">
-                      <div className="h-1.5 w-full overflow-hidden rounded-sm bg-[#1d2028]">
+                      <div className="h-1.5 w-full overflow-hidden rounded-sm bg-[#222a34]">
                         <div
                           className="h-full transition-all duration-300"
                           style={{ width: `${d.val}%`, backgroundColor: c }}
@@ -152,19 +164,19 @@ export function PostureMatrix({ scores, history, changes }: Props) {
       </div>
 
       {/* Right: Score Attribution Ledger */}
-      <div className="flex flex-col rounded-lg border border-[#1d2028] bg-[#0b0c10] lg:col-span-5">
-        <div className="border-b border-[#1d2028] px-5 py-4">
-          <div className="font-mono-tech text-[11px] uppercase tracking-wider text-[#6b7280]">
+      <div className="flex flex-col rounded-lg border border-[#222a34] bg-[#10141a] lg:col-span-5">
+        <div className="border-b border-[#222a34] px-5 py-4">
+          <div className="font-mono-tech text-[11px] uppercase tracking-wider text-[#737d8a]">
             Score Attribution Ledger
           </div>
-          <p className="mt-1 text-xs text-[#a1a7b3]">
+          <p className="mt-1 text-xs text-[#a9b0ba]">
             Every deduction and recovery is bound to an observed finding, incident, or verification.
           </p>
         </div>
 
-        <div className="max-h-[360px] flex-1 divide-y divide-[#161820] overflow-y-auto">
+        <div className="max-h-[360px] flex-1 divide-y divide-[#1a2028] overflow-y-auto">
           {changes.length === 0 ? (
-            <div className="p-5 text-xs text-[#6b7280]">
+            <div className="p-5 text-xs text-[#737d8a]">
               No score changes recorded yet. Baseline starts at 100/100 until traffic, scans, or
               telemetry produce verified findings.
             </div>
@@ -180,20 +192,20 @@ export function PostureMatrix({ scores, history, changes }: Props) {
               return (
                 <div key={String(record.id)} className="px-5 py-3">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono-tech text-[11px] uppercase text-[#f4f5f7]">
+                    <span className="font-mono-tech text-[11px] uppercase text-[#edf0f4]">
                       {domain}
                     </span>
                     <span
                       className={`font-mono-tech text-xs font-medium tabular-nums ${
-                        delta < 0 ? 'text-[#f87171]' : 'text-[#4ade80]'
+                        delta < 0 ? 'text-[#d9808a]' : 'text-[#8cbca3]'
                       }`}
                     >
                       {delta > 0 ? `+${delta}` : delta} ({prev} → {next})
                     </span>
                   </div>
-                  <p className="mt-1 text-xs leading-relaxed text-[#a1a7b3]">{reason}</p>
+                  <p className="mt-1 text-xs leading-relaxed text-[#a9b0ba]">{reason}</p>
                   {createdAt && (
-                    <div className="mt-1 font-mono-tech text-[10px] text-[#6b7280]">
+                    <div className="mt-1 font-mono-tech text-[10px] text-[#737d8a]">
                       {new Date(createdAt).toLocaleString()}
                     </div>
                   )}

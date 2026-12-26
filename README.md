@@ -4,10 +4,10 @@ Unified security gateway, multi-domain telemetry pipeline, autonomous incident i
 
 ## Capabilities
 
-- **Inline Security Gateway (`/gateway/:projectSlug/*`, `/api/v1/gateway/inspect`)**: Inspects requests and upstream responses before forwarding, neutralizes spoofed identity/forwarding headers, applies adaptive rate limits, and enforces `ALLOW`, `BLOCK`, `THROTTLE`, `CHALLENGE`, or `REQUIRE_APPROVAL`.
+- **Inline Security Gateway (`/gateway/:projectSlug/*`, `/api/v1/gateway/inspect`)**: Inspects requests and upstream responses before forwarding, neutralizes 36 spoofed identity, forwarding, and middleware-bypass headers (including CVE-2025-29927), decodes Unicode tag smuggling and JS escapes, redacts leaked secrets, injects hardened response headers, and enforces `ALLOW`, `BLOCK`, `THROTTLE`, `CHALLENGE`, or `REQUIRE_APPROVAL`.
 - **Telemetry Ingestion (`/api/v1/telemetry/ingest`, `/api/v1/telemetry/otlp`)**: Normalizes application logs, auth events, database audits, cloud audits, edge/CDN logs, AI agent tool calls, and OpenTelemetry OTLP/JSON spans.
-- **Multi-Domain Detection & AI Analyst**: Correlates suspicious activity across websites, APIs, backends, datastores, AI agents, cloud infrastructure, and edge/CDN layers, produces structured root-cause findings and remediation patches, and verifies fixes against subsequent traffic.
-- **Policy Enforcement & Governance**: Supports `OBSERVE`, `ASSIST`, and `AUTONOMOUS` operating modes, configurable `fail_closed` / `fail_open` policies, approval queues, reversible restrictions, and emergency lockdown.
+- **Multi-Domain Detection & AI Analyst**: Runs 80 versioned detection rules (`v2026.12.2`) plus behavioral and correlation engines across websites, APIs, backends, datastores, AI agents (including MCP tool poisoning and Markdown image exfiltration), cloud/CI-CD supply chains, and edge/CDN layers, generating structured findings and remediation patches.
+- **Zero-Approval Autonomous Defense & Governance**: Defaults new organizations to `AUTONOMOUS` mode and `fail_closed` posture to stop high and critical attacks immediately without waiting for human approval, with full audit trails, reversible rollback, and emergency lockdown.
 - **Real-Time Posture Scoring & Reporting**: Scores infrastructure health `0–100` across every domain with explicit score-change attribution and exports `.xlsx`, `.csv`, `.md`, and webhook/notification digests.
 
 ## Quick Start

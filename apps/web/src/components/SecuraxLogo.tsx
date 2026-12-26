@@ -57,13 +57,13 @@ export function SecuraxCompactBrand({
 }) {
   return (
     <div className="flex min-w-0 items-center gap-3">
-      <SecuraxEmblem size="md" className="border border-[#1d2028] bg-[#040406] p-0.5" />
+      <SecuraxEmblem size="md" className="border border-[#222a34] bg-[#07090c] p-0.5" />
       {!collapsed && (
         <div className="min-w-0">
-          <div className="truncate text-sm font-semibold tracking-tight text-[#f4f5f7]">
+          <div className="truncate text-sm font-semibold tracking-tight text-[#edf0f4]">
             SECURAX
           </div>
-          <div className="truncate font-mono-tech text-[10px] tracking-[0.06em] text-[#a1a7b3]">
+          <div className="truncate font-mono-tech text-[10px] tracking-[0.06em] text-[#a9b0ba]">
             {subtitle ?? 'AUTONOMOUS AI SECURITY ANALYST'}
           </div>
         </div>

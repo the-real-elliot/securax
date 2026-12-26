@@ -14,6 +14,7 @@ export function ProtectionPanel({
   onRefresh: () => Promise<void>;
 }) {
   const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [policyName, setPolicyName] = useState('');
   const [policyDomain, setPolicyDomain] = useState('all');
@@ -28,11 +29,13 @@ export function ProtectionPanel({
   async function updateOrgSettings(patch: Record<string, unknown>) {
     setBusy(true);
     setError(null);
+    setNotice(null);
     try {
       await apiFetch('/api/v1/org/security-settings', {
         method: 'PATCH',
         body: JSON.stringify(patch),
       });
+      setNotice('Organization security settings updated.');
       await onRefresh();
     } catch (err) {
       setError((err as Error).message);
@@ -44,8 +47,10 @@ export function ProtectionPanel({
   async function approveRemediation(id: string) {
     setBusy(true);
     setError(null);
+    setNotice(null);
     try {
       await apiFetch(`/api/v1/remediations/${id}/approve`, { method: 'POST', body: '{}' });
+      setNotice(`Remediation ${id} approved and executed.`);
       await onRefresh();
     } catch (err) {
       setError((err as Error).message);
@@ -57,8 +62,10 @@ export function ProtectionPanel({
   async function rollbackRemediation(id: string) {
     setBusy(true);
     setError(null);
+    setNotice(null);
     try {
       await apiFetch(`/api/v1/remediations/${id}/rollback`, { method: 'POST', body: '{}' });
+      setNotice(`Remediation ${id} rolled back.`);
       await onRefresh();
     } catch (err) {
       setError((err as Error).message);
@@ -70,8 +77,10 @@ export function ProtectionPanel({
   async function releaseRestriction(id: string) {
     setBusy(true);
     setError(null);
+    setNotice(null);
     try {
       await apiFetch(`/api/v1/restrictions/${id}`, { method: 'DELETE' });
+      setNotice(`Active restriction ${id} released.`);
       await onRefresh();
     } catch (err) {
       setError((err as Error).message);
@@ -83,11 +92,13 @@ export function ProtectionPanel({
   async function togglePolicy(id: string, enabled: boolean) {
     setBusy(true);
     setError(null);
+    setNotice(null);
     try {
       await apiFetch(`/api/v1/policies/${id}`, {
         method: 'PATCH',
         body: JSON.stringify({ enabled }),
       });
+      setNotice(`Policy rule ${enabled ? 'enabled' : 'disabled'}.`);
       await onRefresh();
     } catch (err) {
       setError((err as Error).message);
@@ -101,6 +112,7 @@ export function ProtectionPanel({
     if (!policyName.trim()) return;
     setBusy(true);
     setError(null);
+    setNotice(null);
     try {
       await apiFetch('/api/v1/policies', {
         method: 'POST',
@@ -113,6 +125,7 @@ export function ProtectionPanel({
           priority: 50,
         }),
       });
+      setNotice(`Policy rule "${policyName}" added.`);
       setPolicyName('');
       await onRefresh();
     } catch (err) {
@@ -124,17 +137,22 @@ export function ProtectionPanel({
 
   return (
     <div className="space-y-6">
+      {notice && (
+        <div className="rounded border border-[#72a58b]/45 bg-[#72a58b]/10 px-4 py-2.5 text-xs text-[#8cbca3]">
+          {notice}
+        </div>
+      )}
       {error && (
-        <div className="rounded border border-[#dc2626]/50 bg-[#dc2626]/10 px-4 py-2.5 text-xs text-[#fca5a5]">
+        <div className="rounded border border-[#b94a55]/50 bg-[#b94a55]/10 px-4 py-2.5 text-xs text-[#e09199]">
           {error}
         </div>
       )}
 
       {/* Operating Mode & Emergency Lockdown */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        <div className="rounded-lg border border-[#1d2028] bg-[#0b0c10] p-5 lg:col-span-8">
-          <div className="flex items-center gap-2 font-mono-tech text-xs font-semibold uppercase tracking-wider text-[#f4f5f7]">
-            <Sliders className="h-4 w-4 text-[#dc2626]" />
+        <div className="rounded-lg border border-[#222a34] bg-[#10141a] p-5 lg:col-span-8">
+          <div className="flex items-center gap-2 font-mono-tech text-xs font-semibold uppercase tracking-wider text-[#edf0f4]">
+            <Sliders className="h-4 w-4 text-[#b94a55]" />
             Protection Operating Mode
           </div>
           <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-3">
@@ -163,24 +181,24 @@ export function ProtectionPanel({
                   onClick={() => updateOrgSettings({ operatingMode: item.id })}
                   className={`rounded border p-3.5 text-left transition-colors ${
                     selected
-                      ? 'border-[#dc2626] bg-[#160f11]'
-                      : 'border-[#1d2028] bg-[#07080b] hover:border-[#2c313d]'
+                      ? 'border-[#b94a55] bg-[#160f11]'
+                      : 'border-[#222a34] bg-[#07080b] hover:border-[#323c49]'
                   }`}
                 >
                   <div className="flex items-center justify-between">
-                    <span className="font-mono-tech text-xs font-semibold text-[#f4f5f7]">
+                    <span className="font-mono-tech text-xs font-semibold text-[#edf0f4]">
                       {item.title}
                     </span>
-                    {selected && <span className="h-2 w-2 rounded-sm bg-[#dc2626]" />}
+                    {selected && <span className="h-2 w-2 rounded-sm bg-[#b94a55]" />}
                   </div>
-                  <p className="mt-1.5 text-[11px] leading-relaxed text-[#a1a7b3]">{item.desc}</p>
+                  <p className="mt-1.5 text-[11px] leading-relaxed text-[#a9b0ba]">{item.desc}</p>
                 </button>
               );
             })}
           </div>
 
-          <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-[#1d2028] pt-4 text-xs">
-            <span className="font-mono-tech text-[11px] uppercase text-[#6b7280]">
+          <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-[#222a34] pt-4 text-xs">
+            <span className="font-mono-tech text-[11px] uppercase text-[#737d8a]">
               Gateway Failure Posture:
             </span>
             {(['fail_closed', 'fail_open'] as const).map((fm) => (
@@ -190,8 +208,8 @@ export function ProtectionPanel({
                 onClick={() => updateOrgSettings({ failMode: fm })}
                 className={`rounded border px-3 py-1 font-mono-tech text-xs ${
                   failMode === fm
-                    ? 'border-[#22c55e]/45 bg-[#22c55e]/10 text-[#4ade80]'
-                    : 'border-[#2c313d] bg-[#07080b] text-[#a1a7b3]'
+                    ? 'border-[#72a58b]/45 bg-[#72a58b]/10 text-[#8cbca3]'
+                    : 'border-[#323c49] bg-[#07080b] text-[#a9b0ba]'
                 }`}
               >
                 {fm}
@@ -203,16 +221,16 @@ export function ProtectionPanel({
         <div
           className={`flex flex-col justify-between rounded-lg border p-5 lg:col-span-4 ${
             emergencyShutdown
-              ? 'border-[#dc2626] bg-[#190b0d]'
-              : 'border-[#1d2028] bg-[#0b0c10]'
+              ? 'border-[#b94a55] bg-[#190b0d]'
+              : 'border-[#222a34] bg-[#10141a]'
           }`}
         >
           <div>
-            <div className="flex items-center gap-2 font-mono-tech text-xs font-semibold uppercase tracking-wider text-[#f87171]">
+            <div className="flex items-center gap-2 font-mono-tech text-xs font-semibold uppercase tracking-wider text-[#d9808a]">
               <AlertOctagon className="h-4 w-4" />
               Emergency Lockdown
             </div>
-            <p className="mt-2 text-xs leading-relaxed text-[#a1a7b3]">
+            <p className="mt-2 text-xs leading-relaxed text-[#a9b0ba]">
               Immediately overrides gateway decisions with BLOCK and halts autonomous mutation
               actions across the tenant.
             </p>
@@ -222,8 +240,8 @@ export function ProtectionPanel({
             onClick={() => updateOrgSettings({ emergencyShutdown: !emergencyShutdown })}
             className={`mt-4 flex w-full items-center justify-center gap-2 rounded border px-4 py-2.5 text-xs font-semibold transition-colors ${
               emergencyShutdown
-                ? 'border-[#22c55e]/60 bg-[#22c55e]/15 text-[#4ade80] hover:bg-[#22c55e]/25'
-                : 'border-[#dc2626] bg-[#dc2626] text-white hover:bg-[#b91c1c]'
+                ? 'border-[#72a58b]/60 bg-[#72a58b]/15 text-[#8cbca3] hover:bg-[#72a58b]/25'
+                : 'border-[#b94a55] bg-[#b94a55] text-white hover:bg-[#702f39]'
             }`}
           >
             <ShieldOff className="h-4 w-4" />
@@ -234,45 +252,45 @@ export function ProtectionPanel({
 
       {/* Remediation Tasks + Active Restrictions */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        <div className="overflow-hidden rounded-lg border border-[#1d2028] bg-[#0b0c10] lg:col-span-7">
-          <div className="border-b border-[#1d2028] px-5 py-3.5 font-mono-tech text-xs font-semibold uppercase tracking-wider text-[#f4f5f7]">
+        <div className="overflow-hidden rounded-lg border border-[#222a34] bg-[#10141a] lg:col-span-7">
+          <div className="border-b border-[#222a34] px-5 py-3.5 font-mono-tech text-xs font-semibold uppercase tracking-wider text-[#edf0f4]">
             Remediation Tasks ({data.remediations.length})
           </div>
           <div className="max-h-80 overflow-x-auto overflow-y-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-[#1d2028] bg-[#111319] font-mono-tech text-[10px] uppercase text-[#6b7280]">
+            <table className="w-full table-fixed text-left text-xs">
+              <thead className="border-b border-[#222a34] bg-[#171c23] font-mono-tech text-[10px] uppercase text-[#737d8a]">
                 <tr>
-                  <th className="px-4 py-2">Status</th>
-                  <th className="px-4 py-2">Action &amp; Target</th>
-                  <th className="px-4 py-2">Task</th>
-                  <th className="px-4 py-2 text-right">Control</th>
+                  <th className="w-28 px-3 py-2">Status</th>
+                  <th className="w-[26%] px-3 py-2">Action &amp; Target</th>
+                  <th className="px-3 py-2">Task</th>
+                  <th className="w-28 px-3 py-2 text-right">Control</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#161820]">
+              <tbody className="divide-y divide-[#1a2028]">
                 {data.remediations.length === 0 ? (
                   <tr>
-                    <td colSpan={4} className="px-4 py-6 text-center text-[#6b7280]">
+                    <td colSpan={4} className="px-4 py-6 text-center text-[#737d8a]">
                       No remediation tasks queued.
                     </td>
                   </tr>
                 ) : (
                   data.remediations.map((rem) => (
-                    <tr key={rem.id} className="hover:bg-[#111319]/60">
-                      <td className="px-4 py-2.5 font-mono-tech text-[10px] uppercase text-[#fbbf24]">
+                    <tr key={rem.id} className="hover:bg-[#171c23]/60">
+                      <td className="px-3 py-2.5 font-mono-tech text-[10px] uppercase text-[#d4a872]">
                         {rem.status.replace(/_/g, ' ')}
                       </td>
-                      <td className="max-w-[160px] truncate px-4 py-2.5 font-mono-tech text-[10px] text-[#a1a7b3]">
+                      <td className="truncate px-3 py-2.5 font-mono-tech text-[10px] text-[#a9b0ba]">
                         {rem.actionType} → {rem.target}
                       </td>
-                      <td className="max-w-xs truncate px-4 py-2.5 font-medium text-[#f4f5f7]">
+                      <td className="truncate px-3 py-2.5 font-medium text-[#edf0f4]">
                         {rem.title}
                       </td>
-                      <td className="px-4 py-2.5 text-right">
+                      <td className="whitespace-nowrap px-3 py-2.5 text-right">
                         {(rem.status === 'awaiting_approval' || rem.status === 'proposed') && (
                           <button
                             disabled={busy}
                             onClick={() => approveRemediation(rem.id)}
-                            className="inline-flex items-center gap-1 rounded border border-[#22c55e]/45 bg-[#22c55e]/10 px-2 py-1 text-[11px] text-[#4ade80] hover:bg-[#22c55e]/20"
+                            className="inline-flex items-center gap-1 rounded border border-[#72a58b]/45 bg-[#72a58b]/10 px-2 py-1 text-[11px] text-[#8cbca3] hover:bg-[#72a58b]/20"
                           >
                             <Check className="h-3 w-3" />
                             Approve
@@ -282,7 +300,7 @@ export function ProtectionPanel({
                           <button
                             disabled={busy}
                             onClick={() => rollbackRemediation(rem.id)}
-                            className="inline-flex items-center gap-1 rounded border border-[#dc2626]/45 bg-[#dc2626]/10 px-2 py-1 text-[11px] text-[#f87171] hover:bg-[#dc2626]/20"
+                            className="inline-flex items-center gap-1 rounded border border-[#b94a55]/45 bg-[#b94a55]/10 px-2 py-1 text-[11px] text-[#d9808a] hover:bg-[#b94a55]/20"
                           >
                             <RotateCcw className="h-3 w-3" />
                             Rollback
@@ -297,39 +315,39 @@ export function ProtectionPanel({
           </div>
         </div>
 
-        <div className="overflow-hidden rounded-lg border border-[#1d2028] bg-[#0b0c10] lg:col-span-5">
-          <div className="border-b border-[#1d2028] px-5 py-3.5 font-mono-tech text-xs font-semibold uppercase tracking-wider text-[#f4f5f7]">
+        <div className="overflow-hidden rounded-lg border border-[#222a34] bg-[#10141a] lg:col-span-5">
+          <div className="border-b border-[#222a34] px-5 py-3.5 font-mono-tech text-xs font-semibold uppercase tracking-wider text-[#edf0f4]">
             Active Enforced Restrictions ({data.restrictions.length})
           </div>
           <div className="max-h-80 overflow-x-auto overflow-y-auto">
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-[#1d2028] bg-[#111319] font-mono-tech text-[10px] uppercase text-[#6b7280]">
+              <thead className="border-b border-[#222a34] bg-[#171c23] font-mono-tech text-[10px] uppercase text-[#737d8a]">
                 <tr>
                   <th className="px-4 py-2">Type &amp; Target</th>
                   <th className="px-4 py-2 text-right">Action</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#161820]">
+              <tbody className="divide-y divide-[#1a2028]">
                 {data.restrictions.length === 0 ? (
                   <tr>
-                    <td colSpan={2} className="px-4 py-6 text-center text-[#6b7280]">
+                    <td colSpan={2} className="px-4 py-6 text-center text-[#737d8a]">
                       No active IP, session, key, or tool blocks enforced.
                     </td>
                   </tr>
                 ) : (
                   data.restrictions.map((r) => (
-                    <tr key={String(r.id)} className="hover:bg-[#111319]/60">
+                    <tr key={String(r.id)} className="hover:bg-[#171c23]/60">
                       <td className="px-4 py-2.5">
-                        <div className="font-mono-tech text-[11px] text-[#f87171]">
+                        <div className="font-mono-tech text-[11px] text-[#d9808a]">
                           {String(r.restriction_type)} :: {String(r.target)}
                         </div>
-                        <div className="mt-0.5 text-[11px] text-[#a1a7b3]">{String(r.reason)}</div>
+                        <div className="mt-0.5 text-[11px] text-[#a9b0ba]">{String(r.reason)}</div>
                       </td>
                       <td className="px-4 py-2.5 text-right">
                         <button
                           disabled={busy}
                           onClick={() => releaseRestriction(String(r.id))}
-                          className="rounded border border-[#2c313d] bg-[#111319] px-2.5 py-1 text-[11px] text-[#d1d5db] hover:border-[#4b5563]"
+                          className="rounded border border-[#323c49] bg-[#171c23] px-2.5 py-1 text-[11px] text-[#d1d5db] hover:border-[#4b5563]"
                         >
                           Release
                         </button>
@@ -344,9 +362,9 @@ export function ProtectionPanel({
       </div>
 
       {/* Policy Engine Rules */}
-      <div className="overflow-hidden rounded-lg border border-[#1d2028] bg-[#0b0c10]">
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#1d2028] px-5 py-3.5">
-          <div className="font-mono-tech text-xs font-semibold uppercase tracking-wider text-[#f4f5f7]">
+      <div className="overflow-hidden rounded-lg border border-[#222a34] bg-[#10141a]">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#222a34] px-5 py-3.5">
+          <div className="font-mono-tech text-xs font-semibold uppercase tracking-wider text-[#edf0f4]">
             Policy Engine Rules ({data.policies.length})
           </div>
           <form onSubmit={createPolicy} className="flex flex-wrap items-center gap-2">
@@ -354,12 +372,12 @@ export function ProtectionPanel({
               value={policyName}
               onChange={(e) => setPolicyName(e.target.value)}
               placeholder="Policy rule name..."
-              className="rounded border border-[#2c313d] bg-[#050507] px-2.5 py-1.5 text-xs text-[#f4f5f7]"
+              className="rounded border border-[#323c49] bg-[#07090c] px-2.5 py-1.5 text-xs text-[#edf0f4]"
             />
             <select
               value={policyDomain}
               onChange={(e) => setPolicyDomain(e.target.value)}
-              className="rounded border border-[#2c313d] bg-[#050507] px-2 py-1.5 text-xs text-[#f4f5f7]"
+              className="rounded border border-[#323c49] bg-[#07090c] px-2 py-1.5 text-xs text-[#edf0f4]"
             >
               {['all', 'website', 'api', 'cdn_edge', 'backend', 'database', 'ai_agent', 'cloud'].map(
                 (d) => (
@@ -370,7 +388,7 @@ export function ProtectionPanel({
             <select
               value={policySeverity}
               onChange={(e) => setPolicySeverity(e.target.value)}
-              className="rounded border border-[#2c313d] bg-[#050507] px-2 py-1.5 text-xs text-[#f4f5f7]"
+              className="rounded border border-[#323c49] bg-[#07090c] px-2 py-1.5 text-xs text-[#edf0f4]"
             >
               {['critical', 'high', 'medium'].map((s) => (
                 <option key={s}>{s}</option>
@@ -379,7 +397,7 @@ export function ProtectionPanel({
             <select
               value={policyDecision}
               onChange={(e) => setPolicyDecision(e.target.value)}
-              className="rounded border border-[#2c313d] bg-[#050507] px-2 py-1.5 text-xs text-[#f4f5f7]"
+              className="rounded border border-[#323c49] bg-[#07090c] px-2 py-1.5 text-xs text-[#edf0f4]"
             >
               {['BLOCK', 'THROTTLE', 'CHALLENGE', 'REQUIRE_APPROVAL', 'ALLOW'].map((d) => (
                 <option key={d}>{d}</option>
@@ -388,7 +406,7 @@ export function ProtectionPanel({
             <button
               type="submit"
               disabled={busy}
-              className="inline-flex items-center gap-1 rounded border border-[#dc2626] bg-[#dc2626] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#b91c1c]"
+              className="inline-flex items-center gap-1 rounded border border-[#b94a55] bg-[#b94a55] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#702f39]"
             >
               <Plus className="h-3.5 w-3.5" />
               Add Rule
@@ -398,7 +416,7 @@ export function ProtectionPanel({
 
         <div className="overflow-x-auto">
           <table className="w-full min-w-[680px] text-left text-xs">
-            <thead className="border-b border-[#1d2028] bg-[#111319] font-mono-tech text-[10px] uppercase text-[#6b7280]">
+            <thead className="border-b border-[#222a34] bg-[#171c23] font-mono-tech text-[10px] uppercase text-[#737d8a]">
               <tr>
                 <th className="px-4 py-2.5">Decision</th>
                 <th className="px-4 py-2.5">Rule Name</th>
@@ -406,19 +424,19 @@ export function ProtectionPanel({
                 <th className="px-4 py-2.5 text-right">State</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#161820]">
+            <tbody className="divide-y divide-[#1a2028]">
               {data.policies.map((pol) => (
-                <tr key={pol.id} className="hover:bg-[#111319]/60">
+                <tr key={pol.id} className="hover:bg-[#171c23]/60">
                   <td className="px-4 py-2.5">
                     <DecisionBadge decision={pol.decision} />
                   </td>
                   <td className="px-4 py-2.5">
-                    <div className="font-medium text-[#f4f5f7]">{pol.name}</div>
+                    <div className="font-medium text-[#edf0f4]">{pol.name}</div>
                     {pol.description && (
-                      <div className="mt-0.5 text-[11px] text-[#a1a7b3]">{pol.description}</div>
+                      <div className="mt-0.5 text-[11px] text-[#a9b0ba]">{pol.description}</div>
                     )}
                   </td>
-                  <td className="px-4 py-2.5 font-mono-tech text-[11px] text-[#a1a7b3]">
+                  <td className="px-4 py-2.5 font-mono-tech text-[11px] text-[#a9b0ba]">
                     {pol.domain} · {pol.conditionType}
                   </td>
                   <td className="px-4 py-2.5 text-right">
@@ -427,8 +445,8 @@ export function ProtectionPanel({
                       onClick={() => togglePolicy(pol.id, !pol.enabled)}
                       className={`rounded border px-2.5 py-1 font-mono-tech text-[10px] ${
                         pol.enabled
-                          ? 'border-[#22c55e]/40 bg-[#22c55e]/10 text-[#4ade80]'
-                          : 'border-[#2c313d] bg-[#111319] text-[#6b7280]'
+                          ? 'border-[#72a58b]/40 bg-[#72a58b]/10 text-[#8cbca3]'
+                          : 'border-[#323c49] bg-[#171c23] text-[#737d8a]'
                       }`}
                     >
                       {pol.enabled ? 'ENABLED' : 'DISABLED'}

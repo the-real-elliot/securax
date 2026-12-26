@@ -2,7 +2,18 @@ export function getApiBase(): string {
   const configured = process.env.NEXT_PUBLIC_AEGIS_API_URL?.trim();
   if (configured) return configured.replace(/\/+$/, '');
   if (typeof window !== 'undefined') {
-    return `${window.location.protocol}//${window.location.hostname}:4000`;
+    const host = window.location.hostname;
+    const isLocalOrLan =
+      host === 'localhost' ||
+      host === '127.0.0.1' ||
+      host === '::1' ||
+      /^192\.168\./.test(host) ||
+      /^10\./.test(host) ||
+      /^172\.(1[6-9]|2\d|3[01])\./.test(host);
+    if (isLocalOrLan) {
+      return `${window.location.protocol}//${host}:4000`;
+    }
+    return '';
   }
   return 'http://localhost:4000';
 }

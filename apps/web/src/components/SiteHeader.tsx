@@ -23,7 +23,7 @@ export function SiteHeader({ active }: { active?: 'home' | 'docs' | 'login' }) {
   ];
 
   return (
-    <header className="sticky top-0 z-40 border-b border-[#1d2028] bg-[#040406]">
+    <header className="sticky top-0 z-40 border-b border-[#222a34] bg-[#07090c]/90">
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6">
         <Link
           href="/"
@@ -41,8 +41,8 @@ export function SiteHeader({ active }: { active?: 'home' | 'docs' | 'login' }) {
               href={item.href}
               className={`whitespace-nowrap text-xs font-medium transition-colors ${
                 item.isActive
-                  ? 'text-[#f4f5f7]'
-                  : 'text-[#a1a7b3] hover:text-[#f4f5f7]'
+                  ? 'text-[#edf0f4]'
+                  : 'text-[#a9b0ba] hover:text-[#edf0f4]'
               }`}
             >
               {item.label}
@@ -54,14 +54,14 @@ export function SiteHeader({ active }: { active?: 'home' | 'docs' | 'login' }) {
         <div className="hidden shrink-0 items-center gap-2.5 lg:flex">
           <Link
             href="/platform"
-            className="whitespace-nowrap rounded border border-[#1d2028] bg-[#0b0c10] px-3 py-1.5 text-xs font-medium text-[#a1a7b3] transition-colors hover:border-[#2c313d] hover:text-[#f4f5f7]"
+            className="whitespace-nowrap rounded border border-[#222a34] bg-[#10141a] px-3 py-1.5 text-xs font-medium text-[#a9b0ba] transition-colors hover:border-[#323c49] hover:text-[#edf0f4]"
           >
             Platform Admin
           </Link>
           {hasSession ? (
             <Link
               href="/dashboard"
-              className="whitespace-nowrap rounded border border-[#dc2626] bg-[#dc2626] px-3.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#b91c1c]"
+              className="whitespace-nowrap rounded border border-[#b94a55] bg-[#b94a55] px-3.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#702f39]"
             >
               Open Console
             </Link>
@@ -71,15 +71,15 @@ export function SiteHeader({ active }: { active?: 'home' | 'docs' | 'login' }) {
                 href="/login?mode=login"
                 className={`whitespace-nowrap rounded border px-3 py-1.5 text-xs font-medium transition-colors ${
                   active === 'login'
-                    ? 'border-[#2c313d] bg-[#171a22] text-[#f4f5f7]'
-                    : 'border-[#2c313d] bg-[#0b0c10] text-[#f4f5f7] hover:bg-[#14171f]'
+                    ? 'border-[#323c49] bg-[#1e242d] text-[#edf0f4]'
+                    : 'border-[#323c49] bg-[#10141a] text-[#edf0f4] hover:bg-[#14171f]'
                 }`}
               >
                 Sign In
               </Link>
               <Link
                 href="/login?mode=register"
-                className="whitespace-nowrap rounded border border-[#dc2626] bg-[#dc2626] px-3.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#b91c1c]"
+                className="whitespace-nowrap rounded border border-[#b94a55] bg-[#b94a55] px-3.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#702f39]"
               >
                 Provision Tenant
               </Link>
@@ -93,7 +93,7 @@ export function SiteHeader({ active }: { active?: 'home' | 'docs' | 'login' }) {
           aria-label={mobileOpen ? 'Close navigation menu' : 'Open navigation menu'}
           aria-expanded={mobileOpen}
           onClick={() => setMobileOpen((prev) => !prev)}
-          className="inline-flex shrink-0 items-center justify-center rounded border border-[#2c313d] bg-[#0b0c10] p-2 text-[#f4f5f7] lg:hidden"
+          className="inline-flex shrink-0 items-center justify-center rounded border border-[#323c49] bg-[#10141a] p-2 text-[#edf0f4] lg:hidden"
         >
           {mobileOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
         </button>
@@ -101,23 +101,23 @@ export function SiteHeader({ active }: { active?: 'home' | 'docs' | 'login' }) {
 
       {/* Mobile / Tablet Drawer */}
       {mobileOpen && (
-        <div className="border-t border-[#1d2028] bg-[#08090c] px-4 py-4 lg:hidden">
+        <div className="border-t border-[#222a34] bg-[#0b0e12] px-4 py-4 lg:hidden">
           <nav className="flex flex-col space-y-2.5" aria-label="Mobile Navigation">
             {navLinks.map((item) => (
               <Link
                 key={item.href}
                 href={item.href}
                 onClick={() => setMobileOpen(false)}
-                className="rounded px-2 py-1.5 text-sm font-medium text-[#d1d5db] hover:bg-[#111319] hover:text-white"
+                className="rounded px-2 py-1.5 text-sm font-medium text-[#d1d5db] hover:bg-[#171c23] hover:text-white"
               >
                 {item.label}
               </Link>
             ))}
-            <div className="my-2 border-t border-[#1d2028]" />
+            <div className="my-2 border-t border-[#222a34]" />
             <Link
               href="/platform"
               onClick={() => setMobileOpen(false)}
-              className="rounded border border-[#1d2028] bg-[#0b0c10] px-3 py-2 text-center text-xs font-medium text-[#a1a7b3]"
+              className="rounded border border-[#222a34] bg-[#10141a] px-3 py-2 text-center text-xs font-medium text-[#a9b0ba]"
             >
               Platform Admin Console
             </Link>
@@ -125,7 +125,7 @@ export function SiteHeader({ active }: { active?: 'home' | 'docs' | 'login' }) {
               <Link
                 href="/dashboard"
                 onClick={() => setMobileOpen(false)}
-                className="rounded border border-[#dc2626] bg-[#dc2626] px-3 py-2 text-center text-xs font-medium text-white"
+                className="rounded border border-[#b94a55] bg-[#b94a55] px-3 py-2 text-center text-xs font-medium text-white"
               >
                 Open Security Console
               </Link>
@@ -134,14 +134,14 @@ export function SiteHeader({ active }: { active?: 'home' | 'docs' | 'login' }) {
                 <Link
                   href="/login?mode=login"
                   onClick={() => setMobileOpen(false)}
-                  className="rounded border border-[#2c313d] bg-[#0b0c10] px-3 py-2 text-center text-xs font-medium text-[#f4f5f7]"
+                  className="rounded border border-[#323c49] bg-[#10141a] px-3 py-2 text-center text-xs font-medium text-[#edf0f4]"
                 >
                   Sign In
                 </Link>
                 <Link
                   href="/login?mode=register"
                   onClick={() => setMobileOpen(false)}
-                  className="rounded border border-[#dc2626] bg-[#dc2626] px-3 py-2 text-center text-xs font-medium text-white"
+                  className="rounded border border-[#b94a55] bg-[#b94a55] px-3 py-2 text-center text-xs font-medium text-white"
                 >
                   Provision Tenant
                 </Link>

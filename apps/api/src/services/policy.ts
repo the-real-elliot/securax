@@ -327,12 +327,19 @@ export class PolicyAndProtectionService {
 
     const simDecision = simulatedDecision as PolicyDecision;
     let actualDecision: PolicyDecision = simDecision;
+    const hasHighOrCritical = params.findings.some(
+      (f) => f.severity === 'critical' || f.severity === 'high'
+    );
     if (settings.operatingMode === 'OBSERVE') {
       actualDecision = 'ALLOW';
+    } else if (settings.operatingMode === 'AUTONOMOUS') {
+      // Zero-approval autonomous defense: stop high/critical attacks immediately without human approval
+      if (hasHighOrCritical && (simDecision === 'REQUIRE_APPROVAL' || simDecision === 'CHALLENGE')) {
+        actualDecision = 'BLOCK';
+      }
     } else if (settings.operatingMode === 'ASSIST' && !activeHit) {
       if (simDecision === 'BLOCK' || simDecision === 'THROTTLE') {
-        const hasCritical = params.findings.some((f) => f.severity === 'critical');
-        actualDecision = hasCritical ? 'BLOCK' : 'REQUIRE_APPROVAL';
+        actualDecision = hasHighOrCritical ? 'BLOCK' : 'REQUIRE_APPROVAL';
       }
     }
 
@@ -410,7 +417,7 @@ export class PolicyAndProtectionService {
         restrictionType: params.actionType,
         target: params.target,
         reason: params.title,
-        ttlMinutes: 60,
+        ttlMinutes: 120,
       });
 
       await this.db.run(

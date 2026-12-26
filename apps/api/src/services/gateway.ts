@@ -38,6 +38,17 @@ const UNTRUSTED_FORWARDING_HEADERS = new Set([
   'x-http-method-override',
   'x-method-override',
   'x-original-method',
+  'x-middleware-subrequest',
+  'x-middleware-prefetch',
+  'x-middleware-override-headers',
+  'x-invoke-path',
+  'x-invoke-query',
+  'x-forwarded-scheme',
+  'x-original-host',
+  'fastly-client-ip',
+  'x-custom-ip-authorization',
+  'x-proxyuser-ip',
+  'x-appengine-user-ip',
   'proxy-authorization',
   'te',
   'trailer',
@@ -837,6 +848,15 @@ export class SecurityGatewayService {
         }
         if (!upstreamHdrObj['referrer-policy']) {
           params.reply.header('referrer-policy', 'strict-origin-when-cross-origin');
+        }
+        if (!upstreamHdrObj['cross-origin-opener-policy']) {
+          params.reply.header('cross-origin-opener-policy', 'same-origin');
+        }
+        if (!upstreamHdrObj['cross-origin-resource-policy']) {
+          params.reply.header('cross-origin-resource-policy', 'same-origin');
+        }
+        if (!upstreamHdrObj['permissions-policy']) {
+          params.reply.header('permissions-policy', 'camera=(), microphone=(), geolocation=()');
         }
         params.reply.header('x-securax-virtual-patched', 'headers-hardened');
       } else if (!upstreamHdrObj['x-content-type-options']) {

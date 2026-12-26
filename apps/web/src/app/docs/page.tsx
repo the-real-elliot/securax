@@ -1,10 +1,11 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
-import { Check, Copy } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Check, Copy, Search } from 'lucide-react';
 import { SiteFooter } from '@/components/SiteFooter';
 import { SiteHeader } from '@/components/SiteHeader';
 import { getApiBase } from '@/lib/api';
+import { copyText } from '@/lib/clipboard';
 
 const ENDPOINTS = [
   ['POST /api/v1/auth/register', 'Public', 'Register organization, owner, default project, and API key'],
@@ -33,20 +34,26 @@ const ENDPOINTS = [
 export default function DocsPage() {
   const [apiBase, setApiBase] = useState('http://localhost:4000');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [endpointQuery, setEndpointQuery] = useState('');
 
   useEffect(() => {
-    setApiBase(getApiBase());
+    setApiBase(getApiBase() || window.location.origin);
   }, []);
 
+  const filteredEndpoints = useMemo(() => {
+    const q = endpointQuery.trim().toLowerCase();
+    if (!q) return ENDPOINTS;
+    return ENDPOINTS.filter(
+      ([ep, sc, desc]) =>
+        ep.toLowerCase().includes(q) || sc.toLowerCase().includes(q) || desc.toLowerCase().includes(q)
+    );
+  }, [endpointQuery]);
+
   async function copySnippet(key: string, text: string) {
-    try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(text);
-      }
+    const ok = await copyText(text);
+    if (ok) {
       setCopiedKey(key);
       setTimeout(() => setCopiedKey(null), 1800);
-    } catch {
-      // Clipboard write unavailable in restricted browser contexts
     }
   }
 
@@ -106,14 +113,14 @@ aegis.ingest_event({
 # POST ${apiBase}/api/v1/telemetry/otlp  (Header: X-Aegis-Key: ag_live_...)`;
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#050507] text-[#f4f5f7]">
+    <div className="flex min-h-screen flex-col bg-[#07090c] text-[#edf0f4]">
       <SiteHeader active="docs" />
 
       <div className="mx-auto flex w-full max-w-7xl flex-1 gap-8 px-4 py-10 sm:px-6">
         {/* Sticky Sidebar Index */}
         <aside className="hidden w-56 shrink-0 lg:block">
-          <div className="sticky top-24 space-y-1.5 border-l border-[#1d2028] pl-4">
-            <div className="mb-2 font-mono-tech text-[10px] uppercase tracking-wider text-[#6b7280]">
+          <div className="sticky top-24 space-y-1.5 border-l border-[#222a34] pl-4">
+            <div className="mb-2 font-mono-tech text-[10px] uppercase tracking-wider text-[#737d8a]">
               Documentation
             </div>
             {[
@@ -126,7 +133,7 @@ aegis.ingest_event({
               <a
                 key={href}
                 href={href}
-                className="block py-1 text-xs text-[#a1a7b3] transition-colors hover:text-[#f4f5f7]"
+                className="block py-1 text-xs text-[#a9b0ba] transition-colors hover:text-[#edf0f4]"
               >
                 {label}
               </a>
@@ -136,139 +143,158 @@ aegis.ingest_event({
 
         {/* Documentation Content */}
         <main className="min-w-0 flex-1 space-y-8">
-          <div className="border-b border-[#1d2028] pb-6">
-            <div className="font-mono-tech text-[11px] uppercase tracking-wider text-[#ef4444]">
+          <div className="border-b border-[#222a34] pb-6">
+            <div className="font-mono-tech text-[11px] uppercase tracking-wider text-[#cf6670]">
               Developer Reference
             </div>
-            <h1 className="mt-1.5 text-2xl font-semibold tracking-tight text-[#f4f5f7] sm:text-3xl">
+            <h1 className="mt-1.5 text-2xl font-semibold tracking-tight text-[#edf0f4] sm:text-3xl">
               API v1 &amp; Integration Guide
             </h1>
-            <p className="mt-2 max-w-2xl text-sm leading-relaxed text-[#a1a7b3]">
+            <p className="mt-2 max-w-2xl text-sm leading-relaxed text-[#a9b0ba]">
               Integrate websites, APIs, backends, databases, cloud collectors, and AI agents using
-              one central scoped credential (<code className="font-mono-tech text-[#f4f5f7]">X-Aegis-Key</code>)
+              one central scoped credential (<code className="font-mono-tech text-[#edf0f4]">X-Aegis-Key</code>)
               or reverse-proxy routing.
             </p>
           </div>
 
           <section
             id="authentication"
-            className="rounded-lg border border-[#1d2028] bg-[#0b0c10] p-5 sm:p-6"
+            className="rounded-lg border border-[#222a34] bg-[#10141a] p-5 sm:p-6"
           >
-            <h2 className="font-mono-tech text-xs font-semibold uppercase tracking-wider text-[#ef4444]">
+            <h2 className="font-mono-tech text-xs font-semibold uppercase tracking-wider text-[#cf6670]">
               1. Authentication &amp; HMAC Request Signing
             </h2>
-            <p className="mt-2.5 text-xs leading-relaxed text-[#a1a7b3] sm:text-sm">
+            <p className="mt-2.5 text-xs leading-relaxed text-[#a9b0ba] sm:text-sm">
               Every machine-to-machine integration authenticates with{' '}
-              <code className="font-mono-tech text-[#f4f5f7]">X-Aegis-Key: ag_live_...</code>.
+              <code className="font-mono-tech text-[#edf0f4]">X-Aegis-Key: ag_live_...</code>.
               Enable optional HMAC-SHA256 request signing with replay protection by supplying{' '}
-              <code className="font-mono-tech text-[#f4f5f7]">X-Aegis-Signature</code>,{' '}
-              <code className="font-mono-tech text-[#f4f5f7]">X-Aegis-Timestamp</code>, and{' '}
-              <code className="font-mono-tech text-[#f4f5f7]">X-Aegis-Nonce</code>.
+              <code className="font-mono-tech text-[#edf0f4]">X-Aegis-Signature</code>,{' '}
+              <code className="font-mono-tech text-[#edf0f4]">X-Aegis-Timestamp</code>, and{' '}
+              <code className="font-mono-tech text-[#edf0f4]">X-Aegis-Nonce</code>.
             </p>
           </section>
 
           <section
             id="typescript-sdk"
-            className="rounded-lg border border-[#1d2028] bg-[#0b0c10] p-5 sm:p-6"
+            className="rounded-lg border border-[#222a34] bg-[#10141a] p-5 sm:p-6"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="font-mono-tech text-xs font-semibold uppercase tracking-wider text-[#f4f5f7]">
+              <h2 className="font-mono-tech text-xs font-semibold uppercase tracking-wider text-[#edf0f4]">
                 2. TypeScript / Node.js SDK (@aegis/sdk)
               </h2>
               <button
                 type="button"
                 onClick={() => copySnippet('ts', tsSnippet)}
-                className="inline-flex items-center gap-1 rounded border border-[#2c313d] bg-[#111319] px-2.5 py-1 font-mono-tech text-[11px] text-[#d1d5db] hover:border-[#4b5563]"
+                className="inline-flex items-center gap-1 rounded border border-[#323c49] bg-[#171c23] px-2.5 py-1 font-mono-tech text-[11px] text-[#d1d5db] hover:border-[#4b5563]"
               >
                 {copiedKey === 'ts' ? (
-                  <Check className="h-3 w-3 text-[#4ade80]" />
+                  <Check className="h-3 w-3 text-[#8cbca3]" />
                 ) : (
                   <Copy className="h-3 w-3" />
                 )}
                 {copiedKey === 'ts' ? 'Copied' : 'Copy'}
               </button>
             </div>
-            <pre className="mt-3 overflow-x-auto rounded border border-[#1d2028] bg-[#050507] p-4 font-mono-tech text-xs leading-relaxed text-[#d1d5db]">
+            <pre className="mt-3 overflow-x-auto rounded border border-[#222a34] bg-[#07090c] p-4 font-mono-tech text-xs leading-relaxed text-[#d1d5db]">
               {tsSnippet}
             </pre>
           </section>
 
           <section
             id="nginx-proxy"
-            className="rounded-lg border border-[#1d2028] bg-[#0b0c10] p-5 sm:p-6"
+            className="rounded-lg border border-[#222a34] bg-[#10141a] p-5 sm:p-6"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="font-mono-tech text-xs font-semibold uppercase tracking-wider text-[#f4f5f7]">
+              <h2 className="font-mono-tech text-xs font-semibold uppercase tracking-wider text-[#edf0f4]">
                 3. NGINX Inline Reverse Proxy Configuration
               </h2>
               <button
                 type="button"
                 onClick={() => copySnippet('nginx', nginxSnippet)}
-                className="inline-flex items-center gap-1 rounded border border-[#2c313d] bg-[#111319] px-2.5 py-1 font-mono-tech text-[11px] text-[#d1d5db] hover:border-[#4b5563]"
+                className="inline-flex items-center gap-1 rounded border border-[#323c49] bg-[#171c23] px-2.5 py-1 font-mono-tech text-[11px] text-[#d1d5db] hover:border-[#4b5563]"
               >
                 {copiedKey === 'nginx' ? (
-                  <Check className="h-3 w-3 text-[#4ade80]" />
+                  <Check className="h-3 w-3 text-[#8cbca3]" />
                 ) : (
                   <Copy className="h-3 w-3" />
                 )}
                 {copiedKey === 'nginx' ? 'Copied' : 'Copy'}
               </button>
             </div>
-            <pre className="mt-3 overflow-x-auto rounded border border-[#1d2028] bg-[#050507] p-4 font-mono-tech text-xs leading-relaxed text-[#d1d5db]">
+            <pre className="mt-3 overflow-x-auto rounded border border-[#222a34] bg-[#07090c] p-4 font-mono-tech text-xs leading-relaxed text-[#d1d5db]">
               {nginxSnippet}
             </pre>
           </section>
 
           <section
             id="python-otlp"
-            className="rounded-lg border border-[#1d2028] bg-[#0b0c10] p-5 sm:p-6"
+            className="rounded-lg border border-[#222a34] bg-[#10141a] p-5 sm:p-6"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="font-mono-tech text-xs font-semibold uppercase tracking-wider text-[#f4f5f7]">
+              <h2 className="font-mono-tech text-xs font-semibold uppercase tracking-wider text-[#edf0f4]">
                 4. Python SDK &amp; OpenTelemetry OTLP Ingestion
               </h2>
               <button
                 type="button"
                 onClick={() => copySnippet('python', pythonSnippet)}
-                className="inline-flex items-center gap-1 rounded border border-[#2c313d] bg-[#111319] px-2.5 py-1 font-mono-tech text-[11px] text-[#d1d5db] hover:border-[#4b5563]"
+                className="inline-flex items-center gap-1 rounded border border-[#323c49] bg-[#171c23] px-2.5 py-1 font-mono-tech text-[11px] text-[#d1d5db] hover:border-[#4b5563]"
               >
                 {copiedKey === 'python' ? (
-                  <Check className="h-3 w-3 text-[#4ade80]" />
+                  <Check className="h-3 w-3 text-[#8cbca3]" />
                 ) : (
                   <Copy className="h-3 w-3" />
                 )}
                 {copiedKey === 'python' ? 'Copied' : 'Copy'}
               </button>
             </div>
-            <pre className="mt-3 overflow-x-auto rounded border border-[#1d2028] bg-[#050507] p-4 font-mono-tech text-xs leading-relaxed text-[#d1d5db]">
+            <pre className="mt-3 overflow-x-auto rounded border border-[#222a34] bg-[#07090c] p-4 font-mono-tech text-xs leading-relaxed text-[#d1d5db]">
               {pythonSnippet}
             </pre>
           </section>
 
           <section
             id="endpoints"
-            className="overflow-hidden rounded-lg border border-[#1d2028] bg-[#0b0c10]"
+            className="overflow-hidden rounded-lg border border-[#222a34] bg-[#10141a]"
           >
-            <div className="border-b border-[#1d2028] px-5 py-3.5 font-mono-tech text-xs font-semibold uppercase tracking-wider text-[#f4f5f7]">
-              5. Core /api/v1/ Endpoint Matrix
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#222a34] px-5 py-3.5">
+              <div className="font-mono-tech text-xs font-semibold uppercase tracking-wider text-[#edf0f4]">
+                5. Core /api/v1/ Endpoint Matrix ({filteredEndpoints.length})
+              </div>
+              <div className="relative flex items-center">
+                <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[#737d8a]" />
+                <input
+                  value={endpointQuery}
+                  onChange={(e) => setEndpointQuery(e.target.value)}
+                  placeholder="Filter endpoint, scope..."
+                  className="rounded border border-[#323c49] bg-[#07090c] py-1 pl-8 pr-2.5 text-xs text-[#edf0f4]"
+                />
+              </div>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full min-w-[640px] text-left text-xs">
-                <thead className="border-b border-[#1d2028] bg-[#111319] font-mono-tech text-[10px] uppercase tracking-wider text-[#6b7280]">
+                <thead className="border-b border-[#222a34] bg-[#171c23] font-mono-tech text-[10px] uppercase tracking-wider text-[#737d8a]">
                   <tr>
                     <th className="px-4 py-2.5">Endpoint</th>
                     <th className="px-4 py-2.5">Scope / Role</th>
                     <th className="px-4 py-2.5">Capability</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#161820]">
-                  {ENDPOINTS.map(([ep, sc, desc]) => (
-                    <tr key={ep} className="hover:bg-[#111319]/60">
-                      <td className="px-4 py-2.5 font-mono-tech text-[11px] text-[#f4f5f7]">{ep}</td>
-                      <td className="px-4 py-2.5 font-mono-tech text-[11px] text-[#fbbf24]">{sc}</td>
-                      <td className="px-4 py-2.5 text-[#a1a7b3]">{desc}</td>
+                <tbody className="divide-y divide-[#1a2028]">
+                  {filteredEndpoints.length === 0 ? (
+                    <tr>
+                      <td colSpan={3} className="px-4 py-6 text-center text-[#737d8a]">
+                        No endpoints match &quot;{endpointQuery}&quot;.
+                      </td>
                     </tr>
-                  ))}
+                  ) : (
+                    filteredEndpoints.map(([ep, sc, desc]) => (
+                      <tr key={ep} className="hover:bg-[#171c23]/60">
+                        <td className="px-4 py-2.5 font-mono-tech text-[11px] text-[#edf0f4]">{ep}</td>
+                        <td className="px-4 py-2.5 font-mono-tech text-[11px] text-[#d4a872]">{sc}</td>
+                        <td className="px-4 py-2.5 text-[#a9b0ba]">{desc}</td>
+                      </tr>
+                    ))
+                  )}
                 </tbody>
               </table>
             </div>

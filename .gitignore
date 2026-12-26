@@ -15,3 +15,7 @@ logs/
 __pycache__/
 *.pyc
 .DS_Store
+.firebase/
+functions/node_modules/
+functions/api-dist/
+functions/shared-pkg/

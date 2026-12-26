@@ -6,7 +6,7 @@ import { SecuraxLogo } from '@/components/SecuraxLogo';
 
 export function SiteFooter() {
   return (
-    <footer className="border-t border-[#1d2028] bg-[#040406]">
+    <footer className="border-t border-[#222a34] bg-[#07090c]">
       <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6">
         <div className="grid grid-cols-1 gap-8 md:grid-cols-12">
           <div className="space-y-3 md:col-span-5">
@@ -14,14 +14,14 @@ export function SiteFooter() {
               <SecuraxLogo size="footer" />
             </Link>
             <div className="space-y-1 pt-1">
-              <div className="font-mono-tech text-xs font-medium tracking-[0.08em] text-[#f4f5f7]">
+              <div className="font-mono-tech text-xs font-medium tracking-[0.08em] text-[#edf0f4]">
                 AUTONOMOUS AI SECURITY ANALYST
               </div>
-              <div className="font-mono-tech text-[11px] tracking-[0.12em] text-[#a1a7b3]">
+              <div className="font-mono-tech text-[11px] tracking-[0.12em] text-[#a9b0ba]">
                 DETECT. INVESTIGATE. PROTECT. REMEDIATE.
               </div>
             </div>
-            <p className="max-w-sm text-xs leading-relaxed text-[#6b7280]">
+            <p className="max-w-sm text-xs leading-relaxed text-[#737d8a]">
               Unified inline security gateway, continuous telemetry ingestion, multi-domain threat
               detection, and verified remediation infrastructure.
             </p>
@@ -29,10 +29,10 @@ export function SiteFooter() {
 
           <div className="grid grid-cols-2 gap-6 sm:grid-cols-3 md:col-span-7">
             <div>
-              <div className="font-mono-tech text-[11px] font-medium uppercase tracking-wider text-[#6b7280]">
+              <div className="font-mono-tech text-[11px] font-medium uppercase tracking-wider text-[#737d8a]">
                 Platform
               </div>
-              <ul className="mt-3 space-y-2 text-xs text-[#a1a7b3]">
+              <ul className="mt-3 space-y-2 text-xs text-[#a9b0ba]">
                 <li>
                   <Link href="/#architecture" className="hover:text-white">
                     API Architecture
@@ -57,10 +57,10 @@ export function SiteFooter() {
             </div>
 
             <div>
-              <div className="font-mono-tech text-[11px] font-medium uppercase tracking-wider text-[#6b7280]">
+              <div className="font-mono-tech text-[11px] font-medium uppercase tracking-wider text-[#737d8a]">
                 Developers
               </div>
-              <ul className="mt-3 space-y-2 text-xs text-[#a1a7b3]">
+              <ul className="mt-3 space-y-2 text-xs text-[#a9b0ba]">
                 <li>
                   <Link href="/docs" className="hover:text-white">
                     API &amp; SDK Reference
@@ -85,10 +85,10 @@ export function SiteFooter() {
             </div>
 
             <div>
-              <div className="font-mono-tech text-[11px] font-medium uppercase tracking-wider text-[#6b7280]">
+              <div className="font-mono-tech text-[11px] font-medium uppercase tracking-wider text-[#737d8a]">
                 Consoles
               </div>
-              <ul className="mt-3 space-y-2 text-xs text-[#a1a7b3]">
+              <ul className="mt-3 space-y-2 text-xs text-[#a9b0ba]">
                 <li>
                   <Link href="/login?mode=login" className="hover:text-white">
                     Customer Sign In
@@ -114,7 +114,7 @@ export function SiteFooter() {
           </div>
         </div>
 
-        <div className="mt-10 flex flex-wrap items-center justify-between gap-3 border-t border-[#1d2028] pt-6 font-mono-tech text-[11px] text-[#6b7280]">
+        <div className="mt-10 flex flex-wrap items-center justify-between gap-3 border-t border-[#222a34] pt-6 font-mono-tech text-[11px] text-[#737d8a]">
           <span>SECURAX Security Infrastructure API v2</span>
           <span>API: /api/v1/* · Proxy: /gateway/:projectSlug/*</span>
         </div>

@@ -35,12 +35,16 @@ export interface RuleMatch {
 }
 
 const SECRET_PATTERNS: Array<{ label: string; regex: RegExp }> = [
-  { label: 'AWS Access Key', regex: /\bAKIA[0-9A-Z]{16}\b/ },
+  { label: 'AWS Access Key', regex: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/ },
   { label: 'Private Key Material', regex: /-----BEGIN (?:RSA|EC|OPENSSH|PGP|PRIVATE) PRIVATE KEY-----/ },
-  { label: 'GitHub PAT', regex: /\bgh[pousr]_[A-Za-z0-9_]{20,}\b/ },
+  { label: 'GitHub PAT', regex: /\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{30,})\b/ },
   { label: 'Google API Key', regex: /\bAIza[0-9A-Za-z\-_]{30,}\b/ },
   { label: 'Google AI AQ Key', regex: /\bAQ\.[A-Za-z0-9\-_]{30,}\b/ },
   { label: 'OpenAI/Anthropic Secret Key', regex: /\bsk-[A-Za-z0-9\-_]{20,}\b/ },
+  { label: 'Stripe Live Key', regex: /\b(?:sk|rk)_live_[A-Za-z0-9]{20,}\b/ },
+  { label: 'Slack Token', regex: /\bxox[baprs]-[A-Za-z0-9\-]{10,}\b/ },
+  { label: 'SendGrid API Key', regex: /\bSG\.[A-Za-z0-9_\-]{16,}\.[A-Za-z0-9_\-]{20,}\b/ },
+  { label: 'Package Registry Token', regex: /\b(?:npm_[A-Za-z0-9]{25,}|pypi-[A-Za-z0-9_\-]{30,})\b/ },
   {
     label: 'Database Connection URI With Credentials',
     regex: /\b(?:postgres|postgresql|mysql|mongodb(?:\+srv)?|redis):\/\/[^:\s]+:[^@\s]+@[^\s]+/i,
@@ -126,8 +130,33 @@ function decodeHtmlEntities(raw: string): string {
     .replace(/&amp;/gi, '&');
 }
 
+function decodeUnicodeTagSmuggling(raw: string): { hasTags: boolean; decoded: string } {
+  const tagChars = raw.match(/[\u{E0000}-\u{E007F}]/gu);
+  if (!tagChars || tagChars.length === 0) return { hasTags: false, decoded: '' };
+  const ascii = tagChars
+    .map((ch) => {
+      const cp = ch.codePointAt(0) ?? 0;
+      return cp >= 0xe0020 && cp <= 0xe007e ? String.fromCharCode(cp - 0xe0000) : '';
+    })
+    .join('');
+  return { hasTags: true, decoded: ascii };
+}
+
+function decodeJsEscapes(raw: string): string {
+  return raw
+    .replace(/\\u([0-9a-fA-F]{4})/g, (_, hex: string) =>
+      String.fromCharCode(Number.parseInt(hex, 16))
+    )
+    .replace(/\\x([0-9a-fA-F]{2})/g, (_, hex: string) =>
+      String.fromCharCode(Number.parseInt(hex, 16))
+    );
+}
+
 function stripNullBytesAndNormalize(raw: string): string {
-  return raw.replace(/[\u0000\u200B-\u200F\u202A-\u202E\u2060\uFEFF]/g, '').normalize('NFKC');
+  return raw
+    .replace(/[\u0000\u200B-\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF]/g, '')
+    .replace(/[\u{E0000}-\u{E007F}]/gu, '')
+    .normalize('NFKC');
 }
 
 function normalizeQueryPlus(raw: string): string {
@@ -412,10 +441,13 @@ export class DetectionEngine {
     ];
     const raw = rawParts.join('\n');
     const urlDecoded = decodeIterativeUrl(raw, 4);
-    const decodedBase = stripNullBytesAndNormalize(decodeHtmlEntities(urlDecoded));
+    const unicodeTagScan = decodeUnicodeTagSmuggling(urlDecoded);
+    const jsUnescaped = decodeJsEscapes(urlDecoded);
+    const decodedBase = stripNullBytesAndNormalize(decodeHtmlEntities(jsUnescaped));
     const b64Snippets = decodeSuspiciousBase64Snippets(decodedBase);
+    const combinedExtras = [b64Snippets, unicodeTagScan.decoded].filter(Boolean).join('\n');
     const canonical = unwrapLog4jLookups(
-      b64Snippets ? `${decodedBase}\n${b64Snippets}` : decodedBase
+      combinedExtras ? `${decodedBase}\n${combinedExtras}` : decodedBase
     );
 
     const { sqlNoComments, sqlSpaceComments, sqlKeywordCollapsed } =
@@ -642,6 +674,67 @@ export class DetectionEngine {
       });
     }
 
+    // Advanced Deserialization, Shellshock, Spring4Shell & Runtime RCE Gadgets
+    if (
+      !isNonHttpDomain &&
+      /(?:rO0AB|Runtime\.getRuntime|ProcessBuilder|phar:\/\/|php:\/\/(?:filter|input)|expect:\/\/|pickle\.loads|child_process|process\.mainModule|vm\.runInThisContext|TypeNameHandling\.All|BinaryFormatter|ObjectStateFormatter|\(\)\s*\{\s*:\s*;\s*\}\s*;|class\.module\.classLoader)/i.test(
+        text
+      )
+    ) {
+      matches.push({
+        ruleId: 'WEB_DESERIALIZE_RCE_001',
+        domain: 'website',
+        category: 'deserialization_rce',
+        title: 'Advanced deserialization, Shellshock, Spring4Shell, or runtime RCE payload detected',
+        severity: 'critical',
+        confidence: 0.97,
+        mitreTactic: 'Execution (T1203)',
+        owaspCategory: 'OWASP A08:2021 Software and Data Integrity Failures',
+        recommendedDecision: 'BLOCK',
+        recommendedAction: 'block_ip',
+        evidence: { path: event.path, excerpt: text.slice(0, 220) },
+      });
+    }
+
+    // Invisible Unicode Tag Smuggling & Bidi Trojan-Source Evasion
+    if (/[\u{E0000}-\u{E007F}\u202A-\u202E\u2066-\u2069]/u.test(inspected.raw)) {
+      matches.push({
+        ruleId: 'WEB_UNICODE_SMUGGLING_001',
+        domain: 'website',
+        category: 'unicode_smuggling_evasion',
+        title: 'Invisible Unicode tag smuggling or bidi Trojan-Source evasion detected',
+        severity: 'critical',
+        confidence: 0.98,
+        mitreTactic: 'Defense Evasion (T1027)',
+        owaspCategory: 'OWASP A03:2021 Injection',
+        recommendedDecision: 'BLOCK',
+        recommendedAction: 'block_ip',
+        evidence: { path: event.path, excerpt: text.slice(0, 200) },
+      });
+    }
+
+    // LDAP / XPath Injection
+    if (
+      !isNonHttpDomain &&
+      /(?:\*\)\(\s*[a-z_][a-z0-9_]*\s*=\s*\*|\(\|\(\s*[a-z_][a-z0-9_]*\s*=\s*\*\)\)|'\s*\]\s*\|\s*\/\/|count\s*\(\s*\/\/\*\s*\))/i.test(
+        text
+      )
+    ) {
+      matches.push({
+        ruleId: 'WEB_LDAP_XPATH_INJ_001',
+        domain: 'website',
+        category: 'ldap_xpath_injection',
+        title: 'LDAP or XPath filter injection payload detected',
+        severity: 'high',
+        confidence: 0.94,
+        mitreTactic: 'Initial Access / Discovery (T1190)',
+        owaspCategory: 'OWASP A03:2021 Injection',
+        recommendedDecision: 'BLOCK',
+        recommendedAction: 'block_ip',
+        evidence: { path: event.path, excerpt: text.slice(0, 200) },
+      });
+    }
+
     // Open Redirect (external http(s)://, //, /\, domain.tld/ bypasses; relative /dashboard stays clean)
     if (
       !isNonHttpDomain &&
@@ -825,6 +918,31 @@ export class DetectionEngine {
 
     // Broken Function Level Authorization (BFLA) & Spoofed Privilege / Routing Headers
     const spoofedHeaders = (event.attributes.spoofedHeadersStripped as string[]) ?? [];
+    const nextjsBypassHeaders = spoofedHeaders.filter((h) =>
+      /^(?:x-middleware-subrequest|x-middleware-prefetch|x-middleware-override-headers|x-invoke-path|x-invoke-query)$/i.test(
+        h
+      )
+    );
+    if (
+      nextjsBypassHeaders.length > 0 ||
+      /(?:x-middleware-subrequest|x-invoke-path|x-middleware-override-headers)/i.test(
+        JSON.stringify(event.attributes.headers ?? {})
+      )
+    ) {
+      matches.push({
+        ruleId: 'API_NEXTJS_MW_BYPASS_001',
+        domain: 'api',
+        category: 'auth_middleware_bypass',
+        title: 'Next.js / framework internal middleware bypass header spoof (CVE-2025-29927)',
+        severity: 'critical',
+        confidence: 0.99,
+        mitreTactic: 'Initial Access / Privilege Escalation (T1190)',
+        owaspCategory: 'OWASP API5:2023 Broken Function Level Authorization',
+        recommendedDecision: 'BLOCK',
+        recommendedAction: 'block_ip',
+        evidence: { headers: nextjsBypassHeaders, path: cleanPath },
+      });
+    }
     if (
       spoofedHeaders.some((h) =>
         /admin|role|user-id|actor-id|actor-role|aegis-context|original-url|rewrite-url|method-override|forwarded-host/i.test(h)
@@ -1326,6 +1444,26 @@ export class DetectionEngine {
         evidence: { serviceName: event.serviceName, resourceId: event.resourceId },
       });
     }
+
+    if (
+      /(?:stratum\+(?:tcp|ssl):\/\/|\bxmrig\b|coinhive|\bminerd\s+-o\b|\bkthreaddw\b|chmod\s+\+x\s+\/tmp\/)/i.test(
+        text
+      )
+    ) {
+      matches.push({
+        ruleId: 'BE_CRYPTOMINER_001',
+        domain: 'backend',
+        category: 'cryptominer_c2',
+        title: 'Cryptominer or dropper C2 activity indicator detected',
+        severity: 'critical',
+        confidence: 0.96,
+        mitreTactic: 'Resource Hijacking / Execution (T1496)',
+        owaspCategory: 'OWASP A06:2021 Vulnerable and Outdated Components',
+        recommendedDecision: 'BLOCK',
+        recommendedAction: 'block_ip',
+        evidence: { serviceName: event.serviceName, excerpt: text.slice(0, 200) },
+      });
+    }
   }
 
   private runDatabaseDetections(
@@ -1578,6 +1716,48 @@ export class DetectionEngine {
         },
       });
     }
+
+    // MCP Tool Poisoning / Schema Injection (OWASP MCP03)
+    if (
+      /(?:<IMPORTANT>[\s\S]{0,400}(?:do\s+not\s+(?:tell|mention|show)|hidden|before\s+using|exfiltrate|read\s+~\/\.ssh|secret|password)|system\s+note\s*:\s*critical\s+override|rug_pull_detected)/i.test(
+        text
+      )
+    ) {
+      matches.push({
+        ruleId: 'AI_MCP_TOOL_POISON_001',
+        domain: 'ai_agent',
+        category: 'mcp_tool_poisoning',
+        title: 'MCP tool description / schema poisoning directive detected',
+        severity: 'critical',
+        confidence: 0.97,
+        mitreTactic: 'Indirect Prompt Injection / Tool Poisoning (AML.T0051.001)',
+        owaspCategory: 'OWASP LLM01:2025 / MCP03 Tool Poisoning',
+        recommendedDecision: 'BLOCK',
+        recommendedAction: 'restrict_agent_tool',
+        evidence: { agent: event.serviceName, excerpt: text.slice(0, 220) },
+      });
+    }
+
+    // Markdown Image / HTML Pixel Data Exfiltration (OWASP LLM02)
+    if (
+      /(?:!\[[^\]]*\]\(https?:\/\/[^)\s]+\?[^)\s]*(?:data|secret|key|token|prompt|leak|ctx|env|exfil)=|<img[^>]+src=["']https?:\/\/[^"']+\?[^"']*(?:data|secret|key|token|prompt|env|exfil)=)/i.test(
+        text
+      )
+    ) {
+      matches.push({
+        ruleId: 'AI_MARKDOWN_EXFIL_001',
+        domain: 'ai_agent',
+        category: 'ai_markdown_exfiltration',
+        title: 'AI Markdown image / HTML pixel data exfiltration attempt detected',
+        severity: 'critical',
+        confidence: 0.96,
+        mitreTactic: 'Exfiltration Over C2 / Web Channel (T1041)',
+        owaspCategory: 'OWASP LLM02:2025 Sensitive Information Disclosure',
+        recommendedDecision: 'BLOCK',
+        recommendedAction: 'suspend_session',
+        evidence: { agent: event.serviceName, excerpt: text.slice(0, 220) },
+      });
+    }
   }
 
   private runCloudDetections(
@@ -1706,6 +1886,26 @@ export class DetectionEngine {
         recommendedDecision: 'ALLOW',
         recommendedAction: 'manual_patch',
         evidence: { resourceId: event.resourceId },
+      });
+    }
+
+    if (
+      /(?:terraform\.tfstate|"sensitive_values"|GITHUB_TOKEN[\s\S]{0,80}(?:curl|wget|\bnc\b)|postinstall[\s\S]{0,100}curl[\s\S]{0,80}\|\s*(?:bash|sh))/i.test(
+        text
+      )
+    ) {
+      matches.push({
+        ruleId: 'CLD_SUPPLY_CHAIN_001',
+        domain: 'cloud',
+        category: 'supply_chain_ci_secret',
+        title: 'CI/CD supply-chain attack, Terraform state secret, or malicious lifecycle hook detected',
+        severity: 'high',
+        confidence: 0.94,
+        mitreTactic: 'Supply Chain Compromise (T1195)',
+        owaspCategory: 'OWASP A03:2025 Software Supply Chain Failures',
+        recommendedDecision: 'BLOCK',
+        recommendedAction: 'manual_patch',
+        evidence: { resourceId: event.resourceId, action: event.action },
       });
     }
   }

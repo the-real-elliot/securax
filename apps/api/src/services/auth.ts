@@ -148,7 +148,7 @@ export class AuthService {
     await this.db.transaction(async (tx) => {
       await tx.run(
         `INSERT INTO organizations (id, name, slug, plan_tier, operating_mode, fail_mode, emergency_shutdown, status, created_at)
-         VALUES ($1, $2, $3, 'enterprise', 'ASSIST', 'fail_closed', 0, 'active', $4)`,
+         VALUES ($1, $2, $3, 'enterprise', 'AUTONOMOUS', 'fail_closed', 0, 'active', $4)`,
         [orgId, params.organizationName.trim(), orgSlug, now]
       );
 
