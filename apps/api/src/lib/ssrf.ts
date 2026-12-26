@@ -109,13 +109,19 @@ export interface SsrfValidationResult {
 
 const METADATA_IPS = new Set(['169.254.169.254', '169.254.170.2', '100.100.100.200']);
 
+const SSRF_BYPASS_DOMAIN_RE =
+  /(?:^|\.)(?:nip\.io|sslip\.io|xip\.io|localtest\.me|lvh\.me|vcap\.me|lacnic\.net\.local)$/i;
+
 function isExplicitMetadataTarget(hostname: string): boolean {
   const cleanHost = hostname.replace(/\.+$/, '').replace(/^\[|\]$/g, '').toLowerCase();
   if (
     METADATA_IPS.has(cleanHost) ||
     cleanHost === 'metadata.google.internal' ||
+    cleanHost === 'metadata.tencentyun.com' ||
     cleanHost === 'metadata' ||
-    cleanHost.endsWith('.internal')
+    cleanHost.endsWith('.internal') ||
+    cleanHost.endsWith('.local') ||
+    SSRF_BYPASS_DOMAIN_RE.test(cleanHost)
   ) {
     return true;
   }
@@ -293,6 +299,29 @@ async function pinnedIpRequest(
   };
 
   return new Promise((resolve, reject) => {
+    let settled = false;
+    let hardTimer: ReturnType<typeof setTimeout> | undefined;
+
+    const cleanup = () => {
+      if (hardTimer) clearTimeout(hardTimer);
+      if (init.signal) init.signal.removeEventListener('abort', onAbort);
+    };
+
+    const fail = (err: Error) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      req.destroy();
+      reject(err);
+    };
+
+    const succeed = (val: SsrfFetchResponse) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(val);
+    };
+
     const req = mod.request(reqOptions, (res) => {
       const chunks: Buffer[] = [];
       let total = 0;
@@ -304,6 +333,14 @@ async function pinnedIpRequest(
         }
       });
 
+      res.on('error', (err) => fail(err));
+
+      res.on('close', () => {
+        if (!settled && !res.complete) {
+          fail(new Error('Upstream response stream closed prematurely'));
+        }
+      });
+
       res.on('end', () => {
         const respHeaders = new Headers();
         for (const [k, v] of Object.entries(res.headers)) {
@@ -312,7 +349,7 @@ async function pinnedIpRequest(
         }
         const status = res.statusCode ?? 500;
         const bodyText = Buffer.concat(chunks).toString('utf8');
-        resolve({
+        succeed({
           ok: status >= 200 && status < 300,
           status,
           headers: respHeaders,
@@ -323,8 +360,12 @@ async function pinnedIpRequest(
     });
 
     const onAbort = () => {
-      req.destroy(new Error('Request aborted or timed out'));
+      fail(new Error('Request aborted or timed out'));
     };
+
+    hardTimer = setTimeout(() => {
+      fail(new Error(`Outbound HTTP timeout after ${timeoutMs}ms`));
+    }, timeoutMs + 500);
 
     if (init.signal) {
       if (init.signal.aborted) {
@@ -335,13 +376,10 @@ async function pinnedIpRequest(
     }
 
     req.on('timeout', () => {
-      req.destroy(new Error(`Outbound HTTP timeout after ${timeoutMs}ms`));
+      fail(new Error(`Outbound HTTP timeout after ${timeoutMs}ms`));
     });
 
-    req.on('error', (err) => {
-      if (init.signal) init.signal.removeEventListener('abort', onAbort);
-      reject(err);
-    });
+    req.on('error', (err) => fail(err));
 
     if (bodyBuf) {
       req.write(bodyBuf);

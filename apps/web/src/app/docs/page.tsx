@@ -23,6 +23,7 @@ const ENDPOINTS = [
   ['POST /api/v1/remediations/:id/rollback', 'incidents:write', 'Roll back active mitigation and release restriction'],
   ['GET /api/v1/scores', 'Authenticated', 'Real-time 0–100 posture scores across 7 planes and attribution ledger'],
   ['GET /api/v1/reports/workbook.xlsx', 'reports:read', 'Download multi-sheet Excel (.xlsx) security workbook'],
+  ['GET /api/v1/reports/summary.md', 'reports:read', 'Download complete Markdown (.md) security posture, findings, and remediation report'],
   ['GET /api/v1/reports/incidents.csv', 'reports:read', 'Download CWE-1236-safe CSV incident export'],
   ['POST /api/v1/reports', 'reports:write', 'Generate Daily/Weekly/Monthly/Domain report and dispatch to channels'],
   ['GET /api/v1/stream', 'Authenticated', 'Server-Sent Events (SSE) real-time security feed'],
@@ -94,7 +95,7 @@ aegis = AegisClient(base_url="${apiBase}", api_key="ag_live_...", project_id="pr
 aegis.ingest_event({
     "sourceType": "database_audit",
     "domain": "database",
-    "serviceName": "orders-postgres",
+    "serviceName": "orders-datastore",
     "actorId": "svc_reporting",
     "action": "SELECT_BULK",
     "outcome": "success",

@@ -214,7 +214,7 @@ export function AiProviderKeysPanel({
         <div className="rounded border border-[#1d2028] bg-[#050507] px-3 py-1.5 font-mono-tech text-[11px] text-[#a1a7b3]">
           Active Engine:{' '}
           <strong className={summary && summary.connectedCount > 0 ? 'text-[#4ade80]' : 'text-[#f4f5f7]'}>
-            {summary?.primaryLabel ?? 'local-autonomous-analyst-v1'}
+            {summary?.primaryLabel ?? 'securax-core'}
           </strong>
         </div>
       </div>

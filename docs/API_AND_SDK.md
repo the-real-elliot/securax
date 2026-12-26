@@ -52,7 +52,7 @@ if (!guard.allowed) {
 await aegis.ingestEvent({
   sourceType: 'database_audit',
   domain: 'database',
-  serviceName: 'primary-postgres',
+  serviceName: 'primary-datastore',
   actorId: currentUser.id,
   action: 'SELECT_INVOICES',
   outcome: 'success',

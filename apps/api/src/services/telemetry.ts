@@ -359,12 +359,18 @@ export class TelemetryService {
   }
 
   async listFindings(orgId: string, limit = 100) {
+    const safeLimit = Math.min(500, Math.max(1, Math.floor(limit)));
     const rows = await this.db.all<Record<string, unknown>>(
       `SELECT * FROM detection_findings WHERE org_id = $1 ORDER BY detected_at DESC LIMIT $2`,
-      [orgId, limit]
+      [orgId, safeLimit]
     );
     return rows.map((r) => ({
       ...r,
+      ruleId: String(r.rule_id),
+      orgId: String(r.org_id),
+      projectId: String(r.project_id),
+      eventId: String(r.event_id),
+      detectedAt: String(r.detected_at),
       evidence: JSON.parse(String(r.evidence_json ?? '{}')),
     }));
   }
@@ -414,9 +420,6 @@ export class TelemetryService {
     );
 
     return {
-      engine: this.db.engine,
-      timescaledbEnabled: this.db.timescaledbEnabled,
-      bucketMode: this.db.timescaledbEnabled ? `time_bucket(${safeMinutes}m)` : 'date_trunc(hour)',
       eventBuckets,
       gatewayBuckets,
     };

@@ -167,10 +167,10 @@ export default function HomePage() {
                   </div>
                   <div className="rounded border border-[#1d2028] bg-[#0b0c10] p-3">
                     <dt className="font-mono-tech text-[10px] uppercase tracking-wider text-[#6b7280]">
-                      Storage Engine
+                      Traffic Decisions
                     </dt>
                     <dd className="mt-1 font-mono-tech text-[#a1a7b3]">
-                      PostgreSQL 16 + TimescaleDB
+                      ALLOW · BLOCK · THROTTLE · CHALLENGE
                     </dd>
                   </div>
                 </dl>
@@ -302,7 +302,7 @@ export default function HomePage() {
                   'Runs scheduled or on-demand SSRF-guarded probes checking HTTP security headers, server banners, permissive CORS, and X-Forwarded-Host reflection.',
                   'Checks common accidental exposures (/.env, /.git/config, /actuator/env, /debug/pprof, /swagger.json) without fabricating unreachable findings.',
                   'Audits registered database, cloud, Kubernetes, and AI agent asset metadata for TLS, public access, IMDSv1, and wildcard IAM risks.',
-                  'Persists time-series records in PostgreSQL 16 (with TimescaleDB hypertables when enabled).',
+                  'Maintains tenant-isolated audit logs, incident timelines, and real-time posture history.',
                 ].map((item) => (
                   <li key={item} className="flex items-start gap-2.5">
                     <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#dc2626]" />

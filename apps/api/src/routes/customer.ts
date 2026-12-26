@@ -735,6 +735,14 @@ export function registerCustomerRoutes(app: FastifyInstance, services: AegisServ
     return reply.send(xlsxBuf);
   });
 
+  app.get('/api/v1/reports/summary.md', async (req, reply) => {
+    const ctx = await auth.authenticateRequest(req, { requiredScope: 'reports:read' });
+    const md = await reporting.exportSecuritySummaryMarkdown(ctx.orgId!);
+    reply.header('content-type', 'text/markdown; charset=utf-8');
+    reply.header('content-disposition', 'attachment; filename="securax-security-report.md"');
+    return reply.send(md);
+  });
+
   // --- ACTIVE & INFRASTRUCTURE VULNERABILITY SCANNER ---
   app.get('/api/v1/scanner/scans', async (req) => {
     const ctx = await auth.authenticateRequest(req);

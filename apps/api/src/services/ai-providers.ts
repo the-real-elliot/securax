@@ -247,7 +247,7 @@ export class AiProviderService {
       connectedCount: active.length,
       activeProviders: active,
       primaryLabel:
-        active.length > 0 ? active[0].split(':')[0] : 'local-autonomous-analyst-v1',
+        active.length > 0 ? active[0].split(':')[0] : 'securax-core',
     };
   }
 

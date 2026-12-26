@@ -162,20 +162,6 @@ export async function buildApp(
 
   app.get('/health', async () => ({
     status: 'ok',
-    service: 'securax-central-security-api',
-    version: '2.0.0',
-    database: {
-      engine: db.engine,
-      timescaledbEnabled: db.timescaledbEnabled,
-      timescaleVersion: db.timescaleVersion,
-      hypertables: db.hypertables,
-    },
-    enterpriseControls: {
-      distributedRateLimiter: policy.rateLimitBackend,
-      ssrfDnsPinning: true,
-      auditHashChain: true,
-      maxResponseInspectBytes: 2 * 1024 * 1024,
-    },
     timestamp: new Date().toISOString(),
   }));
 

@@ -729,10 +729,12 @@ describe('AEGIS Central Security Infrastructure API & Gateway', () => {
     expect(newAdminLogin.statusCode).toBe(200);
     expect(newAdminLogin.json().user.role).toBe('platform_owner');
 
-    // 5. Verify PostgreSQL/TimescaleDB health & time-series bucket aggregation endpoint
+    // 5. Verify public health endpoint omits internal database/stack details & time-series buckets work
     const healthRes = await app.inject({ method: 'GET', url: '/health' });
     expect(healthRes.statusCode).toBe(200);
-    expect(healthRes.json().database.engine).toMatch(/postgresql|pglite/);
+    expect(healthRes.json().status).toBe('ok');
+    expect(healthRes.json().database).toBeUndefined();
+    expect(healthRes.json().enterpriseControls).toBeUndefined();
 
     const tsRes = await app.inject({
       method: 'GET',

@@ -214,7 +214,7 @@ describe('Universal Multi-Provider AI API Key Engine (OpenAI / Claude / Gemini /
     });
     expect(incRes.statusCode).toBe(200);
     const inc = incRes.json().incidents[0];
-    expect(inc.analystEngine).toBe('custom_openai_compatible-enriched-analyst-v1');
+    expect(inc.analystEngine).toBe('custom_openai_compatible-ai-analyst');
     expect(inc.rootCause).toBe('Verified SQLi test enrichment from BYOK LLM endpoint.');
   });
 });

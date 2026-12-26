@@ -155,7 +155,8 @@ export function registerGatewayAndTelemetryRoutes(
 
   app.get('/api/v1/detections', async (req) => {
     const ctx = await auth.authenticateRequest(req);
-    return { findings: await telemetry.listFindings(ctx.orgId!) };
+    const { limit } = req.query as { limit?: string };
+    return { findings: await telemetry.listFindings(ctx.orgId!, limit ? Number(limit) : 100) };
   });
 
   app.get('/api/v1/detection/rules', async (req) => {
@@ -214,7 +215,7 @@ export function registerGatewayAndTelemetryRoutes(
         {
           sourceType: 'database_audit',
           domain: 'database',
-          serviceName: 'primary-postgres',
+          serviceName: 'primary-datastore',
           actorId: 'svc_api_worker',
           sourceIp: '198.51.100.44',
           traceId: 'trace_probe_chain_01',

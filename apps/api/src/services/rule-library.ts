@@ -244,7 +244,7 @@ export const SECURITY_RULE_LIBRARY: DetectionRuleDefinition[] = [
     owaspLlmTop10: null,
     recommendedDecision: 'BLOCK',
     recommendedAction: 'block_ip',
-    falsePositiveNotes: 'Evaluated over sliding 5-minute window in PostgreSQL/TimescaleDB event store.',
+    falsePositiveNotes: 'Evaluated over a sliding 5-minute window across ingested events.',
     enabled: true,
   },
   {

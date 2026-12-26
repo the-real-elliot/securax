@@ -18,12 +18,6 @@ import { apiFetch, getApiBase, getStoredToken, setStoredToken } from '@/lib/api'
 
 interface PlatformBundle {
   overview: {
-    database?: {
-      engine: string;
-      timescaledbEnabled: boolean;
-      timescaleVersion: string | null;
-      hypertables: string[];
-    };
     gatewayHealth: {
       status: string;
       totalRequests: number;
@@ -234,7 +228,7 @@ export default function PlatformConsolePage() {
                 type="text"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="admin@securax.io (or admin)"
+                placeholder="Platform administrator email"
                 className="w-full rounded border border-[#2c313d] bg-[#050507] px-3 py-2 text-sm text-[#f4f5f7] focus:border-[#dc2626] focus:outline-none"
               />
             </div>
@@ -309,7 +303,7 @@ export default function PlatformConsolePage() {
         )}
 
         {/* Global Health Metrics */}
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div className="rounded-lg border border-[#1d2028] bg-[#0b0c10] p-4">
             <div className="flex items-center justify-between font-mono-tech text-[10px] uppercase text-[#6b7280]">
               <span>Gateway Health</span>
@@ -321,25 +315,6 @@ export default function PlatformConsolePage() {
             <div className="mt-1 font-mono-tech text-[11px] text-[#a1a7b3] tabular-nums">
               {data.overview.gatewayHealth.totalRequests} req · Avg{' '}
               {data.overview.gatewayHealth.avgLatencyMs}ms
-            </div>
-          </div>
-
-          <div className="rounded-lg border border-[#1d2028] bg-[#0b0c10] p-4">
-            <div className="flex items-center justify-between font-mono-tech text-[10px] uppercase text-[#6b7280]">
-              <span>Database Engine</span>
-              <Cpu className="h-3.5 w-3.5 text-[#22c55e]" />
-            </div>
-            <div className="mt-2 font-mono-tech text-sm font-semibold text-[#f4f5f7]">
-              {data.overview.database?.timescaledbEnabled
-                ? `POSTGRES + TIMESCALE ${data.overview.database.timescaleVersion ?? ''}`.trim()
-                : data.overview.database?.engine === 'postgresql'
-                  ? 'POSTGRESQL CLUSTER'
-                  : 'POSTGRESQL (EMBEDDED)'}
-            </div>
-            <div className="mt-1 font-mono-tech text-[11px] text-[#a1a7b3]">
-              {data.overview.database?.timescaledbEnabled
-                ? `${data.overview.database.hypertables.length} hypertables active`
-                : 'Relational persistence active'}
             </div>
           </div>
 

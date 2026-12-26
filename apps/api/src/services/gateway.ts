@@ -90,9 +90,11 @@ export function canonicalizeHttpPath(rawPathInput: string): {
   hasNullByte: boolean;
   hasDoubleEncoding: boolean;
   hasPathTraversalPattern: boolean;
+  hasCrlfInjection: boolean;
 } {
   const hasNullByte = /\u0000|%00/i.test(rawPathInput);
-  const hasDoubleEncoding = /%25(?:2e|2f|5c|00|3c|3e|27)/i.test(rawPathInput);
+  const hasDoubleEncoding = /%25(?:[0-9a-f]{2})/i.test(rawPathInput);
+  const hasCrlfInjection = /(?:\r|\n|%0d|%0a)/i.test(rawPathInput);
 
   const qIdx = rawPathInput.indexOf('?');
   const rawPathname = qIdx >= 0 ? rawPathInput.slice(0, qIdx) : rawPathInput;
@@ -100,16 +102,23 @@ export function canonicalizeHttpPath(rawPathInput: string): {
 
   const backslashNormalized = rawPathname.replace(/\\/g, '/');
   let decodedPath = backslashNormalized;
-  for (let i = 0; i < 2; i++) {
+  for (let i = 0; i < 4; i++) {
     try {
       const next = decodeURIComponent(decodedPath);
       if (next === decodedPath) break;
       decodedPath = next;
     } catch {
-      break;
+      const partial = decodedPath.replace(/%([0-9a-fA-F]{2})/g, (_, hex: string) =>
+        String.fromCharCode(Number.parseInt(hex, 16))
+      );
+      if (partial === decodedPath) break;
+      decodedPath = partial;
     }
   }
-  decodedPath = decodedPath.replace(/\u0000/g, '');
+  decodedPath = decodedPath
+    .replace(/[\u0000\u200B-\u200D\uFEFF\u2060]/g, '')
+    .normalize('NFKC')
+    .replace(/\\/g, '/');
 
   const hasPathTraversalPattern =
     /(?:^|\/)\.\.(?:\/|;|$)/.test(backslashNormalized) ||
@@ -132,6 +141,7 @@ export function canonicalizeHttpPath(rawPathInput: string): {
     hasNullByte,
     hasDoubleEncoding,
     hasPathTraversalPattern,
+    hasCrlfInjection,
   };
 }
 
@@ -271,11 +281,13 @@ export class SecurityGatewayService {
 
     const gatewayEvasionAttempt = canon.hasNullByte
       ? 'null_byte_path_evasion'
-      : canon.hasDoubleEncoding
-        ? 'double_url_encoding_evasion'
-        : overrideHeader && ['GET', 'HEAD'].includes(rawMethod)
-          ? 'http_method_override_tunneling'
-          : null;
+      : canon.hasCrlfInjection
+        ? 'crlf_response_splitting_evasion'
+        : canon.hasDoubleEncoding
+          ? 'double_url_encoding_evasion'
+          : overrideHeader && ['GET', 'HEAD'].includes(rawMethod)
+            ? 'http_method_override_tunneling'
+            : null;
 
     const bodyObj =
       typeof input.body === 'object' && input.body !== null
@@ -562,10 +574,15 @@ export class SecurityGatewayService {
       else if (Array.isArray(v)) rawHeaders[k] = v.join(', ');
     }
 
-    // Immediate smuggling guard on raw proxy requests
-    if (rawHeaders['transfer-encoding'] && rawHeaders['content-length']) {
+    // Immediate smuggling & CRLF header injection guard on raw proxy requests
+    if (
+      (rawHeaders['transfer-encoding'] && rawHeaders['content-length']) ||
+      Object.values(rawHeaders).some((v) => /[\r\n]/.test(v)) ||
+      /[\r\n]|%0d%0a/i.test(params.req.url)
+    ) {
       params.reply.code(400).send({
-        error: 'Ambiguous HTTP Transfer-Encoding and Content-Length headers rejected (Request Smuggling Guard)',
+        error:
+          'Ambiguous HTTP Transfer-Encoding/Content-Length or CRLF header injection rejected (Request Smuggling Guard)',
       });
       return;
     }

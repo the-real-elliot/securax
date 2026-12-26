@@ -46,12 +46,6 @@ export function registerPlatformRoutes(app: FastifyInstance, services: AegisServ
     const providers = await reporting.getIntegrationProvidersStatus();
 
     return {
-      database: {
-        engine: db.engine,
-        timescaledbEnabled: db.timescaledbEnabled,
-        timescaleVersion: db.timescaleVersion,
-        hypertables: db.hypertables,
-      },
       gatewayHealth: {
         status: 'operational',
         totalRequests: Number(gwStats.totalRequests ?? 0),

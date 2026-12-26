@@ -367,7 +367,7 @@ export class CentralAiSecurityAnalyst {
       title: `Actionable mitigation for ${primaryFinding.category.replace(/_/g, ' ')}`,
       code: recommendedFixes.join('\n'),
     };
-    let analystEngine: IncidentInvestigation['analystEngine'] = 'local-autonomous-analyst-v1';
+    let analystEngine: IncidentInvestigation['analystEngine'] = 'securax-core';
 
     const enriched = await this.tryExternalAiEnrichment({
       orgId: params.event.orgId,
@@ -380,7 +380,7 @@ export class CentralAiSecurityAnalyst {
       rootCause = enriched.rootCause;
       potentialImpact = enriched.potentialImpact;
       recommendedFixes = enriched.recommendedFixes;
-      analystEngine = `${enriched.provider}-enriched-analyst-v1`;
+      analystEngine = `${enriched.provider}-ai-analyst`;
     }
 
     pushStep(9, 'Investigate Root Cause', 'completed', rootCause.slice(0, 220));
@@ -460,6 +460,42 @@ export class CentralAiSecurityAnalyst {
           params.event.orgId,
         ]
       );
+
+      // If org switched to AUTONOMOUS mode since initial OBSERVE/ASSIST detection, execute unapplied automated remediation
+      const effSettings = await this.policy.getEffectiveSettings(
+        params.event.orgId,
+        params.event.projectId
+      );
+      if (
+        effSettings.operatingMode === 'AUTONOMOUS' &&
+        !effSettings.emergencyShutdown &&
+        primaryFinding.recommendedAction !== 'manual_patch'
+      ) {
+        const alreadyExecuted = await this.db.get<{ id: string }>(
+          `SELECT id FROM remediations WHERE org_id = $1 AND incident_id = $2 AND action_type = $3 AND status IN ('executed', 'verified')`,
+          [params.event.orgId, incidentId, primaryFinding.recommendedAction]
+        );
+        if (!alreadyExecuted) {
+          const remediationTarget = this.resolveRemediationTarget(params.event, primaryFinding);
+          await this.policy.executeOrQueueRemediation({
+            orgId: params.event.orgId,
+            projectId: params.event.projectId,
+            incidentId,
+            title: `Mitigate ${primaryFinding.category.replace(/_/g, ' ')}: ${remediationTarget}`,
+            description: recommendedFixes[0] ?? primaryFinding.title,
+            domain: primaryFinding.domain,
+            actionType: primaryFinding.recommendedAction,
+            target: remediationTarget,
+            fixPatch,
+            targetParams: {
+              ruleId: primaryFinding.ruleId,
+              sourceIp: params.event.sourceIp,
+              path: params.event.path,
+              toolName: params.event.attributes.toolName,
+            },
+          });
+        }
+      }
     } else {
       incidentId = generateId('inc');
       pushStep(

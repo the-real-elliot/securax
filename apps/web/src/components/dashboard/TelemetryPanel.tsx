@@ -22,7 +22,7 @@ export function TelemetryPanel({
 }) {
   const [view, setView] = useState<DomainView>('all');
   const [sourceType, setSourceType] = useState('database_audit');
-  const [serviceName, setServiceName] = useState('orders-postgres');
+  const [serviceName, setServiceName] = useState('orders-datastore');
   const [action, setAction] = useState('SELECT_BULK');
   const [summary, setSummary] = useState('SELECT * FROM customer_records (35000 rows)');
   const [attrsJson, setAttrsJson] = useState(

@@ -44,8 +44,8 @@ export class ReportingAndNotificationService {
         status: hasAiKey ? 'connected' : 'pending_credentials',
         localFallbackActive: true,
         note: hasAiKey
-          ? `Active AI provider(s): ${aiSummary?.activeProviders.join(', ') || 'Gemini env'}`
-          : 'Running local-autonomous-analyst-v1; add any OpenAI, Claude, Gemini, Groq, or OpenRouter key in /platform or Infra & API Keys',
+          ? `Active provider(s): ${aiSummary?.activeProviders.join(', ') || 'Configured via environment'}`
+          : 'Built-in detection active; configure an AI provider key in Integrations & Keys to enable external analysis',
       },
       googleSheets: {
         provider: 'Google Sheets API v4',
@@ -286,13 +286,13 @@ export class ReportingAndNotificationService {
 
     const mdLines = [
       `# ${title}`,
-      `- Report ID: \`${reportId}\``,
-      `- Generated: ${now.toISOString()}`,
-      `- Window Start: ${sinceIso}`,
+      `- **Report ID:** \`${reportId}\``,
+      `- **Generated:** ${now.toISOString()}`,
+      `- **Window Start:** ${sinceIso}`,
       '',
       '## Security Posture Scores (0-100)',
       `| Domain | Score |`,
-      `| --- | --- |`,
+      `| --- | ---: |`,
       `| Overall | **${scores.overallScore}** |`,
       `| Website | ${scores.websiteScore} |`,
       `| API | ${scores.apiScore} |`,
@@ -303,16 +303,15 @@ export class ReportingAndNotificationService {
       `| CDN & Edge | ${scores.cdnScore} |`,
       '',
       '## Inline Gateway Telemetry',
-      `- Total Inspected: ${gwSummary.total ?? 0}`,
-      `- Blocked: ${gwSummary.blocked ?? 0} | Throttled: ${gwSummary.throttled ?? 0} | Challenged: ${gwSummary.challenged ?? 0} | Approval Required: ${gwSummary.requireApproval ?? 0}`,
+      `- Total Inspected: **${gwSummary.total ?? 0}** (Allowed: ${gwSummary.allowed ?? 0} | Blocked: ${gwSummary.blocked ?? 0} | Throttled: ${gwSummary.throttled ?? 0} | Challenged: ${gwSummary.challenged ?? 0} | Approval Required: ${gwSummary.requireApproval ?? 0})`,
       '',
       `## Incidents (${filteredIncidents.length})`,
       ...(filteredIncidents.length === 0
         ? ['_No incidents recorded in this reporting window._']
-        : filteredIncidents.map(
-            (i) =>
-              `- **[${String(i.severity).toUpperCase()}]** \`${i.id}\` (${i.domain}) — ${i.title} — Status: \`${i.status}\``
-          )),
+        : filteredIncidents.flatMap((i) => [
+            `- **[${String(i.severity).toUpperCase()}]** \`${i.id}\` (${i.domain}) — ${i.title} — Status: \`${i.status}\``,
+            `  - Root Cause: ${String(i.root_cause ?? '').replace(/\n+/g, ' ').slice(0, 320)}`,
+          ])),
       '',
       `## Remediation Tasks (${remediations.length})`,
       ...(remediations.length === 0
@@ -744,6 +743,184 @@ export class ReportingAndNotificationService {
     } catch {
       return null;
     }
+  }
+
+  async exportSecuritySummaryMarkdown(orgId: string): Promise<string> {
+    const now = new Date().toISOString();
+    const scores = await this.scoring.getLatestScores(orgId);
+    const org = await this.db.get<{
+      name: string;
+      operating_mode: string;
+      fail_mode: string;
+      emergency_shutdown: number;
+    }>(
+      `SELECT name, operating_mode, fail_mode, emergency_shutdown FROM organizations WHERE id = $1`,
+      [orgId]
+    );
+
+    const gwSummary = (await this.db.get<Record<string, number | null>>(
+      `SELECT COUNT(*)::int as total,
+              COALESCE(SUM(CASE WHEN decision = 'ALLOW' THEN 1 ELSE 0 END), 0)::int as allowed,
+              COALESCE(SUM(CASE WHEN decision = 'BLOCK' THEN 1 ELSE 0 END), 0)::int as blocked,
+              COALESCE(SUM(CASE WHEN decision = 'THROTTLE' THEN 1 ELSE 0 END), 0)::int as throttled,
+              COALESCE(SUM(CASE WHEN decision = 'CHALLENGE' THEN 1 ELSE 0 END), 0)::int as challenged,
+              COALESCE(SUM(CASE WHEN decision = 'REQUIRE_APPROVAL' THEN 1 ELSE 0 END), 0)::int as "requireApproval"
+       FROM gateway_requests WHERE org_id = $1`,
+      [orgId]
+    )) ?? { total: 0, allowed: 0, blocked: 0, throttled: 0, challenged: 0, requireApproval: 0 };
+
+    const ruleBreakdown = await this.db.all<{
+      rule_id: string;
+      domain: string;
+      severity: string;
+      hits: number;
+    }>(
+      `SELECT rule_id, domain, severity, COUNT(*)::int as hits
+       FROM detection_findings WHERE org_id = $1
+       GROUP BY rule_id, domain, severity
+       ORDER BY hits DESC, rule_id ASC LIMIT 120`,
+      [orgId]
+    );
+
+    const incidents = await this.db.all<Record<string, unknown>>(
+      `SELECT id, title, domain, severity, confidence, status, threat_category, affected_assets_json, root_cause, recommended_fixes_json, fix_patch_json, created_at
+       FROM incidents WHERE org_id = $1 ORDER BY created_at DESC LIMIT 100`,
+      [orgId]
+    );
+
+    const remediations = await this.db.all<Record<string, unknown>>(
+      `SELECT id, title, domain, action_type, target, status, created_at
+       FROM remediations WHERE org_id = $1 ORDER BY created_at DESC LIMIT 100`,
+      [orgId]
+    );
+
+    const scans = await this.db.all<Record<string, unknown>>(
+      `SELECT id, target_url, scan_mode, checks_executed, vulnerabilities_found, status, completed_at
+       FROM vulnerability_scans WHERE org_id = $1 ORDER BY completed_at DESC LIMIT 50`,
+      [orgId]
+    );
+
+    const changes = await this.db.all<Record<string, unknown>>(
+      `SELECT domain, previous_score, new_score, delta, reason, created_at
+       FROM score_changes WHERE org_id = $1 ORDER BY created_at DESC LIMIT 50`,
+      [orgId]
+    );
+
+    const providers = await this.getIntegrationProvidersStatus(orgId);
+    const esc = (v: unknown) => String(v ?? '').replace(/\|/g, '\\|').replace(/\r?\n+/g, ' ');
+
+    const lines: string[] = [
+      `# SECURAX™ — Complete Organization Security Report`,
+      '',
+      `- **Organization:** ${org?.name ?? orgId}`,
+      `- **Generated At:** ${now}`,
+      `- **Operating Mode:** \`${org?.operating_mode ?? 'ASSIST'}\` · **Fail Mode:** \`${org?.fail_mode ?? 'fail_closed'}\` · **Emergency Lockdown:** ${Number(org?.emergency_shutdown ?? 0) === 1 ? 'ACTIVE' : 'OFF'}`,
+      '',
+      '---',
+      '',
+      '## 1. Security Posture Scores (0-100)',
+      '',
+      '| Domain | Score | Focus Areas |',
+      '| --- | ---: | --- |',
+      `| **Overall Score** | **${scores.overallScore}** | Weighted posture across all 7 security planes |`,
+      `| Website Security | ${scores.websiteScore} | SQLi, XSS, CMDi, XXE, SSTI, Traversal, SSRF, CSRF, Headers |`,
+      `| API Security | ${scores.apiScore} | BOLA/IDOR, BFLA, Mass Assignment, JWT, GraphQL, CORS, Shadow APIs |`,
+      `| Backend & Secrets | ${scores.backendScore} | Leaked Secrets, CVEs, Debug Paths, Log4Shell RCE, Response Redaction |`,
+      `| Database Audit | ${scores.databaseScore} | Exfiltration, Baseline Spikes, Privileges, NoSQLi, TLS/Public Bind |`,
+      `| AI Agent Security | ${scores.aiScore} | Prompt Injection, RAG Poisoning, Jailbreaks, Tool Guardrails |`,
+      `| Cloud & Kubernetes | ${scores.cloudScore} | Wildcard IAM, Public Storage, Encryption, K8s Privileged Pods, IMDSv1 |`,
+      `| CDN & Edge | ${scores.cdnScore} | Cache Poisoning, Web Cache Deception, Origin Bypass, Weak TLS, DNS, TE.CL |`,
+      '',
+      '## 2. Gateway Inspection Telemetry',
+      '',
+      `- **Total Requests Inspected:** ${gwSummary.total ?? 0}`,
+      `- **Decisions:** Allowed \`${gwSummary.allowed ?? 0}\` · Blocked \`${gwSummary.blocked ?? 0}\` · Throttled \`${gwSummary.throttled ?? 0}\` · Challenged \`${gwSummary.challenged ?? 0}\` · Approval Required \`${gwSummary.requireApproval ?? 0}\``,
+      '',
+      `## 3. Triggered Detection Rules (${ruleBreakdown.length} Unique Rules Hit)`,
+      '',
+    ];
+
+    if (ruleBreakdown.length === 0) {
+      lines.push('_No threat detection findings recorded yet for this organization._', '');
+    } else {
+      lines.push('| Rule ID | Plane | Severity | Hits |', '| --- | --- | --- | ---: |');
+      for (const r of ruleBreakdown) {
+        lines.push(`| \`${esc(r.rule_id)}\` | ${esc(r.domain)} | ${esc(r.severity).toUpperCase()} | ${r.hits} |`);
+      }
+      lines.push('');
+    }
+
+    lines.push(`## 4. Incidents & Remediation Guidance (${incidents.length})`, '');
+    if (incidents.length === 0) {
+      lines.push('_No security incidents recorded yet._', '');
+    } else {
+      for (const i of incidents) {
+        const assets = JSON.parse(String(i.affected_assets_json ?? '[]')) as string[];
+        const fixes = JSON.parse(String(i.recommended_fixes_json ?? '[]')) as string[];
+        const patch = i.fix_patch_json
+          ? (JSON.parse(String(i.fix_patch_json)) as { language?: string; title?: string; code?: string })
+          : null;
+        lines.push(
+          `### [${String(i.severity).toUpperCase()}] ${String(i.title)} (\`${String(i.id)}\`)`,
+          `- **Domain:** ${String(i.domain)} · **Category:** \`${String(i.threat_category)}\` · **Status:** \`${String(i.status)}\` · **Confidence:** ${Math.round(Number(i.confidence ?? 0) * 100)}% · **Created:** ${String(i.created_at)}`,
+          `- **Affected Assets:** ${assets.length ? assets.join(', ') : 'Observed gateway/telemetry stream'}`,
+          `- **Root Cause:** ${String(i.root_cause ?? '').trim()}`
+        );
+        if (fixes.length > 0) {
+          lines.push(`- **Recommended Fixes:** ${fixes.join(' | ')}`);
+        }
+        if (patch?.code) {
+          lines.push(
+            `- **Patch (${patch.title ?? 'Mitigation'}):**`,
+            `\`\`\`${patch.language ?? 'text'}`,
+            patch.code,
+            '\`\`\`'
+          );
+        }
+        lines.push('');
+      }
+    }
+
+    lines.push(`## 5. Remediation Actions (${remediations.length})`, '');
+    if (remediations.length === 0) {
+      lines.push('_No remediation tasks recorded yet._', '');
+    } else {
+      lines.push('| Remediation ID | Domain | Action | Target | Status |', '| --- | --- | --- | --- | --- |');
+      for (const r of remediations) {
+        lines.push(`| \`${esc(r.id)}\` | ${esc(r.domain)} | \`${esc(r.action_type)}\` | \`${esc(r.target)}\` | \`${esc(r.status)}\` |`);
+      }
+      lines.push('');
+    }
+
+    lines.push(`## 6. Vulnerability Scans (${scans.length})`, '');
+    if (scans.length === 0) {
+      lines.push('_No active or infrastructure vulnerability scans executed yet._', '');
+    } else {
+      lines.push('| Scan ID | Mode | Target URL | Checks | Findings | Status | Completed |', '| --- | --- | --- | ---: | ---: | --- | --- |');
+      for (const s of scans) {
+        lines.push(`| \`${esc(s.id)}\` | ${esc(s.scan_mode)} | ${esc(s.target_url ?? 'Infra & Log Audit')} | ${Number(s.checks_executed ?? 0)} | ${Number(s.vulnerabilities_found ?? 0)} | ${esc(s.status)} | ${esc(s.completed_at)} |`);
+      }
+      lines.push('');
+    }
+
+    lines.push(`## 7. Score Attribution Ledger (${changes.length})`, '');
+    if (changes.length === 0) {
+      lines.push('_No score changes recorded yet._', '');
+    } else {
+      lines.push('| Timestamp | Domain | Delta | Score Transition | Reason |', '| --- | --- | ---: | --- | --- |');
+      for (const c of changes) {
+        lines.push(`| ${esc(c.created_at)} | ${esc(c.domain)} | ${Number(c.delta ?? 0)} | ${Number(c.previous_score ?? 0)} -> ${Number(c.new_score ?? 0)} | ${esc(c.reason)} |`);
+      }
+      lines.push('');
+    }
+
+    lines.push('## 8. Integration Adapter Readiness (Verified Status)', '');
+    for (const [k, v] of Object.entries(providers)) {
+      lines.push(`- **${k}** (${v.provider}): \`${v.status}\``);
+    }
+    lines.push('');
+
+    return lines.join('\n');
   }
 
   async listReports(orgId: string, limit = 50) {

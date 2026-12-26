@@ -159,7 +159,7 @@ export function ReportingPanel({
               <FileText className="h-4 w-4 text-[#22c55e]" />
               Security Reports ({data.reports.length})
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 onClick={() =>
                   downloadWithAuth('/api/v1/reports/workbook.xlsx', 'securax-security-report.xlsx')
@@ -168,6 +168,15 @@ export function ReportingPanel({
               >
                 <Download className="h-3 w-3" />
                 Excel (.XLSX)
+              </button>
+              <button
+                onClick={() =>
+                  downloadWithAuth('/api/v1/reports/summary.md', 'securax-security-report.md')
+                }
+                className="inline-flex items-center gap-1 rounded border border-[#dc2626]/45 bg-[#dc2626]/10 px-2.5 py-1 text-[11px] font-medium text-[#fca5a5] hover:bg-[#dc2626]/20"
+              >
+                <Download className="h-3 w-3" />
+                Markdown (.MD)
               </button>
               <button
                 onClick={() =>
@@ -231,7 +240,7 @@ export function ReportingPanel({
                 <div key={String(rep.id)} className="py-3 text-xs">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-medium text-[#f4f5f7]">{String(rep.title)}</span>
-                    <div className="flex gap-1.5">
+                    <div className="flex shrink-0 gap-1.5">
                       <button
                         onClick={() =>
                           downloadWithAuth(
@@ -239,8 +248,9 @@ export function ReportingPanel({
                             `${rep.id}.md`
                           )
                         }
-                        className="rounded border border-[#2c313d] bg-[#111319] px-2 py-0.5 font-mono-tech text-[10px] text-[#d1d5db]"
+                        className="inline-flex items-center gap-1 rounded border border-[#2c313d] bg-[#111319] px-2 py-0.5 font-mono-tech text-[10px] text-[#d1d5db] hover:border-[#4b5563]"
                       >
+                        <Download className="h-2.5 w-2.5" />
                         .MD
                       </button>
                       <button
@@ -250,8 +260,9 @@ export function ReportingPanel({
                             `${rep.id}.json`
                           )
                         }
-                        className="rounded border border-[#2c313d] bg-[#111319] px-2 py-0.5 font-mono-tech text-[10px] text-[#d1d5db]"
+                        className="inline-flex items-center gap-1 rounded border border-[#2c313d] bg-[#111319] px-2 py-0.5 font-mono-tech text-[10px] text-[#d1d5db] hover:border-[#4b5563]"
                       >
+                        <Download className="h-2.5 w-2.5" />
                         .JSON
                       </button>
                     </div>

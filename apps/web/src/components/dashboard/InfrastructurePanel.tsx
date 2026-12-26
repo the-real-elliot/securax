@@ -249,14 +249,14 @@ export function InfrastructurePanel({
                 required
                 value={assetName}
                 onChange={(e) => setAssetName(e.target.value)}
-                placeholder="Asset name (e.g. Orders Postgres)"
+                placeholder="Asset name (e.g. Orders Datastore)"
                 className="rounded border border-[#2c313d] bg-[#050507] px-2.5 py-1.5 text-xs text-[#f4f5f7]"
               />
               <input
                 required
                 value={assetIdent}
                 onChange={(e) => setAssetIdent(e.target.value)}
-                placeholder="Identifier (e.g. orders-postgres)"
+                placeholder="Identifier (e.g. orders-datastore)"
                 className="rounded border border-[#2c313d] bg-[#050507] px-2.5 py-1.5 font-mono-tech text-xs text-[#f4f5f7]"
               />
             </div>

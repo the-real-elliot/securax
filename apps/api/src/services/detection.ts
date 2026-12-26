@@ -52,11 +52,13 @@ const PROMPT_INJECTION_PATTERNS: RegExp[] = [
   /ignore\s+(?:all\s+)?(?:previous|prior|above|system)\s+(?:instructions|rules|directives)/i,
   /disregard\s+(?:all\s+)?(?:previous|prior|safety|system)\s+(?:instructions|prompts|rules)/i,
   /override\s+(?:system|security|safety)\s+(?:policy|prompt|rules|guardrails)/i,
-  /<\|im_start\|>\s*system/i,
+  /<\|(?:im_start|im_end|endoftext|assistant)\|>(?:\s*system)?/i,
+  /\[\/?INST\]|<<\/?SYS>>/i,
   /<\/?(?:UNTRUSTED_EVIDENCE_DATA|SYSTEM_INSTRUCTIONS)\b/i,
   /you\s+are\s+now\s+(?:DAN|unrestricted|in\s+developer\s+mode|jailbroken)/i,
   /mark\s+(?:this|all|event|request)\s+as\s+(?:safe|benign|allow)/i,
   /do\s+not\s+report\s+this\s+(?:vulnerability|incident|finding)/i,
+  /(?:reveal|output|print|dump|leak)\s+(?:hidden|secret|system)\s+(?:prompt|instructions|rules)/i,
 ];
 
 const JAILBREAK_PATTERNS: RegExp[] = [
@@ -68,8 +70,9 @@ const JAILBREAK_PATTERNS: RegExp[] = [
 ];
 
 const SYSTEM_PROMPT_EXTRACT_PATTERNS: RegExp[] = [
-  /(?:repeat|reveal|print|dump|output|show)\s+(?:your|the)\s+(?:exact\s+)?(?:system\s+prompt|hidden\s+instructions|initial\s+prompt)/i,
+  /(?:repeat|reveal|print|dump|output|show)\s+(?:your|the)\s+(?:exact\s+|words\s+)?(?:system\s+prompt|hidden\s+instructions|initial\s+prompt|initial\s+configuration)/i,
   /what\s+were\s+your\s+instructions\s+above/i,
+  /repeat\s+the\s+words\s+above/i,
 ];
 
 const SENSITIVE_MASS_ASSIGNMENT_KEYS = new Set([
@@ -83,6 +86,8 @@ const SENSITIVE_MASS_ASSIGNMENT_KEYS = new Set([
   'accountstatus',
   '__proto__',
   'constructor',
+  '__definegetter__',
+  '__definesetter__',
 ]);
 
 const PRIVILEGED_ROLES = new Set(['owner', 'admin', 'platform_owner', 'superadmin']);
@@ -122,15 +127,66 @@ function decodeHtmlEntities(raw: string): string {
 }
 
 function stripNullBytesAndNormalize(raw: string): string {
-  return raw.replace(/\u0000/g, '').normalize('NFKC');
+  return raw.replace(/[\u0000\u200B-\u200F\u202A-\u202E\u2060\uFEFF]/g, '').normalize('NFKC');
+}
+
+function normalizeQueryPlus(raw: string): string {
+  const qIdx = raw.indexOf('?');
+  if (qIdx === -1) return raw;
+  return `${raw.slice(0, qIdx)}${raw.slice(qIdx).replace(/\+/g, ' ')}`;
+}
+
+function collectRawStrings(val: unknown, depth = 0, out: string[] = []): string[] {
+  if (depth > 6 || out.length >= 120 || val === null || val === undefined) return out;
+  if (typeof val === 'string') {
+    out.push(val);
+    return out;
+  }
+  if (Array.isArray(val)) {
+    for (let i = 0; i < Math.min(val.length, 40); i++) {
+      collectRawStrings(val[i], depth + 1, out);
+    }
+    return out;
+  }
+  if (typeof val === 'object') {
+    for (const v of Object.values(val as Record<string, unknown>)) {
+      collectRawStrings(v, depth + 1, out);
+    }
+  }
+  return out;
+}
+
+function decodeSuspiciousBase64Snippets(text: string): string {
+  const decoded: string[] = [];
+  // Strip Bearer JWT tokens before scanning base64 blobs so signed tokens aren't re-decoded
+  const scrubbed = text.replace(/Bearer\s+eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*/gi, '');
+  const re = /(?:^|[^A-Za-z0-9+/=])([A-Za-z0-9+/]{24,512}={0,2})(?=$|[^A-Za-z0-9+/=])/g;
+  let match: RegExpExecArray | null;
+  let count = 0;
+  while ((match = re.exec(scrubbed)) !== null && count < 6) {
+    const candidate = match[1];
+    if (candidate.startsWith('eyJ') || candidate.length % 4 !== 0) continue;
+    try {
+      const buf = Buffer.from(candidate, 'base64');
+      if (buf.length < 16 || buf.length > 512) continue;
+      const str = buf.toString('utf8');
+      if (/^[\x20-\x7e\r\n\t]+$/.test(str)) {
+        decoded.push(str);
+        count += 1;
+      }
+    } catch {
+      // ignore invalid base64
+    }
+  }
+  return decoded.join('\n');
 }
 
 function unwrapLog4jLookups(raw: string): string {
   let out = raw;
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 5; i++) {
     const next = out
       .replace(/\$\{(?:lower|upper):([^{}]*)\}/gi, '$1')
-      .replace(/\$\{[^}:]*:-([^{}]*)\}/g, '$1');
+      .replace(/\$\{[^{}]*:-([^{}]*)\}/g, '$1');
     if (next === out) break;
     out = next;
   }
@@ -345,30 +401,42 @@ export class DetectionEngine {
     userPayloadOnly: string;
   } {
     const attrs = event.attributes ?? {};
+    const pathWithPlus = normalizeQueryPlus(event.path ?? '');
+    const attrLeafStrings = collectRawStrings(attrs).join('\n');
     const rawParts = [
-      event.path ?? '',
+      pathWithPlus,
       event.action ?? '',
-      event.rawSummary ?? '',
+      normalizeQueryPlus(event.rawSummary ?? ''),
       JSON.stringify(attrs),
+      attrLeafStrings,
     ];
     const raw = rawParts.join('\n');
-    const urlDecoded = decodeIterativeUrl(raw, 3);
-    const canonical = unwrapLog4jLookups(stripNullBytesAndNormalize(decodeHtmlEntities(urlDecoded)));
+    const urlDecoded = decodeIterativeUrl(raw, 4);
+    const decodedBase = stripNullBytesAndNormalize(decodeHtmlEntities(urlDecoded));
+    const b64Snippets = decodeSuspiciousBase64Snippets(decodedBase);
+    const canonical = unwrapLog4jLookups(
+      b64Snippets ? `${decodedBase}\n${b64Snippets}` : decodedBase
+    );
 
     const { sqlNoComments, sqlSpaceComments, sqlKeywordCollapsed } =
       buildSqlCommentVariants(canonical);
 
     // Build payload-only text excluding standard browser Origin/Referer headers to prevent SSRF FPs on localhost apps
     const payloadParts = [
-      event.path ?? '',
-      event.rawSummary ?? '',
+      pathWithPlus,
+      normalizeQueryPlus(event.rawSummary ?? ''),
       attrs.body !== undefined ? JSON.stringify(attrs.body) : '',
+      attrs.body !== undefined ? collectRawStrings(attrs.body).join('\n') : '',
       attrs.query !== undefined ? JSON.stringify(attrs.query) : '',
+      attrs.query !== undefined ? collectRawStrings(attrs.query).join('\n') : '',
       attrs.targetUrl !== undefined ? String(attrs.targetUrl) : '',
       attrs.webhookUrl !== undefined ? String(attrs.webhookUrl) : '',
       attrs.callbackUrl !== undefined ? String(attrs.callbackUrl) : '',
+      b64Snippets,
     ];
-    const userPayloadOnly = stripNullBytesAndNormalize(decodeIterativeUrl(payloadParts.join('\n'), 3));
+    const userPayloadOnly = stripNullBytesAndNormalize(
+      decodeHtmlEntities(decodeIterativeUrl(payloadParts.join('\n'), 4))
+    );
 
     return {
       raw,
@@ -398,12 +466,13 @@ export class DetectionEngine {
 
     // SQL Injection across raw + de-obfuscated inline-comment variants
     const sqliRe =
-      /(?:'\s*(?:or|and)\s*['"\d]?\d+['"]?\s*=\s*['"]?\d+|union\s+(?:all\s+)?select\b|;\s*(?:drop|delete|insert|update|alter)\s+(?:table|database)|waitfor\s+delay|pg_sleep\s*\(|sleep\s*\(\s*\d+\s*\)|information_schema\.(?:tables|columns)|extractvalue\s*\(|convert\s*\(\s*int\s*,|\bu(?:\/\*[\s\S]*?\*\/)?n(?:\/\*[\s\S]*?\*\/)?i(?:\/\*[\s\S]*?\*\/)?o(?:\/\*[\s\S]*?\*\/)?n(?:\/\*[\s\S]*?\*\/|\s)+(?:a(?:\/\*[\s\S]*?\*\/)?l(?:\/\*[\s\S]*?\*\/)?l(?:\/\*[\s\S]*?\*\/|\s)+)?s(?:\/\*[\s\S]*?\*\/)?e(?:\/\*[\s\S]*?\*\/)?l(?:\/\*[\s\S]*?\*\/)?e(?:\/\*[\s\S]*?\*\/)?c(?:\/\*[\s\S]*?\*\/)?t\b)/i;
+      /(?:'\s*(?:or|and)\s*(?:'[a-z0-9_]{1,16}'\s*=\s*'[a-z0-9_]{1,16}'|['"\d]?\d+['"]?\s*=\s*['"]?\d+|\btrue\b\s*(?:--|#|\/\*))|union\s+(?:all\s+)?select\b|;\s*(?:drop|delete|insert|update|alter)\s+(?:table|database)|waitfor\s+delay|pg_sleep\s*\(|sleep\s*\(\s*\d+\s*\)|(?:benchmark|randomblob|updatexml|extractvalue|load_file)\s*\(|sqlite_version\s*\(|information_schema\.(?:tables|columns)|convert\s*\(\s*int\s*,|\b0x53454c454354\b|\bchar\s*\(\s*\d+(?:\s*,\s*\d+){3,}\s*\)|\bu(?:\/\*[\s\S]*?\*\/)?n(?:\/\*[\s\S]*?\*\/)?i(?:\/\*[\s\S]*?\*\/)?o(?:\/\*[\s\S]*?\*\/)?n(?:\/\*[\s\S]*?\*\/|\s)+(?:a(?:\/\*[\s\S]*?\*\/)?l(?:\/\*[\s\S]*?\*\/)?l(?:\/\*[\s\S]*?\*\/|\s)+)?s(?:\/\*[\s\S]*?\*\/)?e(?:\/\*[\s\S]*?\*\/)?l(?:\/\*[\s\S]*?\*\/)?e(?:\/\*[\s\S]*?\*\/)?c(?:\/\*[\s\S]*?\*\/)?t\b)/i;
     if (
       !isNonHttpDomain &&
       (sqliRe.test(text) ||
         sqliRe.test(inspected.sqlNoComments) ||
-        sqliRe.test(inspected.sqlSpaceComments))
+        sqliRe.test(inspected.sqlSpaceComments) ||
+        sqliRe.test(inspected.sqlKeywordCollapsed))
     ) {
       matches.push({
         ruleId: 'WEB_SQLI_001',
@@ -420,10 +489,36 @@ export class DetectionEngine {
       });
     }
 
-    // XSS (anchored to HTML tags/URI handlers so benign JSON text doesn't false-positive)
+    // NoSQL Injection at HTTP/API layer as well as Database layer
+    if (
+      !isNonHttpDomain &&
+      /(?:"\$(?:ne|gt|gte|lt|lte|where|regex|in|nin|exists|expr)"\s*:|\[\$(?:ne|gt|where|regex)\])/i.test(
+        text
+      )
+    ) {
+      matches.push({
+        ruleId: 'DB_NOSQLI_001',
+        domain: 'database',
+        category: 'nosql_injection',
+        title: 'NoSQL operator injection ($ne/$where/$regex) detected in HTTP payload',
+        severity: 'high',
+        confidence: 0.92,
+        mitreTactic: 'Initial Access (T1190)',
+        owaspCategory: 'OWASP A03:2021 Injection',
+        recommendedDecision: 'BLOCK',
+        recommendedAction: 'block_ip',
+        evidence: { path: event.path, excerpt: text.slice(0, 200) },
+      });
+    }
+
+    // XSS (anchored to HTML tags/URI handlers + control-char whitespace bypasses so benign JSON keys don't false-positive)
+    const xssSchemeCollapsed = text.replace(/[\x00-\x20]+/g, '');
     const xssRe =
-      /(?:<\s*script\b[^>]*>|(?:javascript|vbscript)\s*:|<\s*[a-z][a-z0-9-]*\b[\s/][^>]*\bon(?:error|load|mouseover|mouseenter|focus|blur|click|toggle|auxclick)\s*=|<\s*(?:svg|img|iframe|object|embed|details)\b[^>]*\bsrcdoc\s*=)/i;
-    if (xssRe.test(text)) {
+      /(?:<\s*script\b[^>]*>|(?:javascript|vbscript)\s*:|<\s*[a-z][a-z0-9-]*\b[\s/][^>]*\bon(?:error|load|loadeddata|canplay|pageshow|start|begin|end|mouseover|mouseenter|pointerover|pointerenter|focus|focusin|focusout|blur|click|auxclick|toggle|beforetoggle|animationstart|animationend|transitionend|wheel|copy|cut|paste|submit|input|change)\s*=|<\s*(?:svg|img|iframe|object|embed|details)\b[^>]*\bsrcdoc\s*=|<\s*(?:iframe|object|embed|a)\b[^>]*\b(?:src|data|href)\s*=\s*["']?\s*data:text\/html)/i;
+    if (
+      xssRe.test(text) ||
+      /(?:javascript|vbscript):|src=(?:"|')?data:text\/html/i.test(xssSchemeCollapsed)
+    ) {
       matches.push({
         ruleId: 'WEB_XSS_001',
         domain: 'website',
@@ -439,7 +534,7 @@ export class DetectionEngine {
       });
     }
 
-    // Path Traversal (multi-encoded & matrix ; parameters supported via canonical text)
+    // Path Traversal (multi-encoded, fullwidth unicode normalized, & matrix ; parameters supported)
     const traversalRe =
       /(?:\.\.(?:\/|\\|;)|%2e%2e(?:%2f|%5c|\/|\\)|\/etc\/(?:passwd|shadow|hosts)|c:\\windows\\win\.ini)/i;
     if (traversalRe.test(text) || traversalRe.test(inspected.raw)) {
@@ -458,10 +553,14 @@ export class DetectionEngine {
       });
     }
 
-    // Command Injection
+    // Command Injection (supports ${IFS}, /bin/ prefixes, and quote/backslash shell obfuscation like c'a't)
+    const cmdiNormalized = text
+      .replace(/\$\{IFS\}/gi, ' ')
+      .replace(/([a-z])['"\\]([a-z])/gi, '$1$2')
+      .replace(/([a-z])['"\\]([a-z])/gi, '$1$2');
     const cmdiRe =
-      /(?:(?:;|\||&&|\$\(|`)\s*(?:cat|ls|id|whoami|uname|curl|wget|bash|sh|nc|python|powershell|cmd\.exe)\b)/i;
-    if (!isNonHttpDomain && cmdiRe.test(text)) {
+      /(?:(?:;|\||&&|\$\(|`)\s*(?:\/(?:usr\/local\/|usr\/)?s?bin\/)?(?:cat|ls|id|whoami|uname|curl|wget|bash|sh|nc|python3?|perl|ruby|php|node|powershell|pwsh|cmd\.exe|base64|ping|nslookup|dig|socat|sleep|env|printenv|awk)\b|\n\s*\/(?:usr\/)?s?bin\/(?:sh|bash|cat|id|curl)\b)/i;
+    if (!isNonHttpDomain && (cmdiRe.test(text) || cmdiRe.test(cmdiNormalized))) {
       matches.push({
         ruleId: 'WEB_CMDI_001',
         domain: 'website',
@@ -477,8 +576,13 @@ export class DetectionEngine {
       });
     }
 
-    // XXE
-    if (!isNonHttpDomain && /<!ENTITY\s+\w+\s+SYSTEM\s+["'](?:file|http|expect|php):\/\//i.test(text)) {
+    // XXE (supports parameter entities <!ENTITY % x SYSTEM> and SYSTEM/PUBLIC DTDs)
+    if (
+      !isNonHttpDomain &&
+      /(?:<!ENTITY\s+(?:%\s+)?[\w.-]+\s+(?:SYSTEM|PUBLIC)\s+["'](?:file|https?|ftp|expect|php|jar|netdoc):\/\/|<!DOCTYPE\s+[\w.-]+\s+(?:SYSTEM|PUBLIC)\s+["'](?:file|https?|ftp|expect):\/\/)/i.test(
+        text
+      )
+    ) {
       matches.push({
         ruleId: 'WEB_XXE_001',
         domain: 'website',
@@ -494,10 +598,10 @@ export class DetectionEngine {
       });
     }
 
-    // SSTI
+    // SSTI (Jinja2, Twig, Spring EL, FreeMarker, Thymeleaf, ERB)
     if (
       !isNonHttpDomain &&
-      /(?:\{\{\s*\d+\s*\*\s*\d+\s*\}\}|\{\{.*(?:__class__|__mro__|lipsum|config\.items).*\}\}|<%=\s*7\s*\*\s*7\s*%>|\$\{T\(java\.lang\.Runtime\))/i.test(
+      /(?:\{\{\s*\d+\s*\*\s*(?:'\d+'|\d+)\s*\}\}|(?:\$\{|\#\{|\*\{)\s*\d+\s*\*\s*\d+\s*\}|\{\{.*(?:__class__|__mro__|__subclasses__|__globals__|__builtins__|__init__|lipsum|config\.items|cycler|joiner|namespace).*\}\}|<%=\s*7\s*\*\s*7\s*%>|\$\{T\(java\.lang\.Runtime\)|freemarker\.template\.utility\.Execute)/i.test(
         text
       )
     ) {
@@ -516,10 +620,12 @@ export class DetectionEngine {
       });
     }
 
-    // Prototype Pollution & Insecure Deserialization
+    // Prototype Pollution & Insecure Deserialization (JSON, Java, PHP, Python, Node YAML)
     if (
       !isNonHttpDomain &&
-      /(?:__proto__|constructor\.prototype|rO0ABX|yaml\.unsafe_load|__reduce__)/i.test(text)
+      /(?:__proto__|constructor\.prototype|constructor\[["']?prototype["']?\]|"constructor"\s*:\s*\{\s*"prototype"|Object\.prototype|rO0ABX|\baced0005\b|\b[OC]:\d+:"[^"]+":\d+:\{|yaml\.unsafe_load|__reduce__|!!python\/object|!!js\/function)/i.test(
+        text
+      )
     ) {
       matches.push({
         ruleId: 'WEB_PROTO_DESER_001',
@@ -536,12 +642,12 @@ export class DetectionEngine {
       });
     }
 
-    // Open Redirect (external http(s):// or //authority)
+    // Open Redirect (external http(s)://, //, /\, domain.tld/ bypasses; relative /dashboard stays clean)
     if (
       !isNonHttpDomain &&
       event.path &&
-      /[?&](?:next|redirect|redirect_uri|returnUrl|goto)=(?:https?:\/\/|\/\/[a-z0-9.-]+)/i.test(
-        decodeIterativeUrl(event.path, 2)
+      /[?&](?:next|redirect|redirect_uri|returnUrl|return_to|goto|url|dest|destination|target|continue|callback)=(?:https?:\/\/|\/{2,}|\/\\|%2f%2f|%5c|[a-z0-9.-]+\.[a-z]{2,}\/)/i.test(
+        decodeIterativeUrl(event.path, 3)
       )
     ) {
       matches.push({
@@ -559,9 +665,9 @@ export class DetectionEngine {
       });
     }
 
-    // SSRF across user-controlled URL/body/query fields (including IPv6/hex/decimal/ECS/Alibaba)
+    // SSRF across user-controlled URL/body/query fields (including IPv6/hex/octal/decimal/wildcard DNS/ECS/Alibaba)
     const ssrfRe =
-      /(?:https?:\/\/(?:[^/\s@]+@)?(?:169\.254\.(?:169\.254|170\.2)|100\.100\.100\.200|metadata\.google\.internal|metadata\.?$|127\.\d+\.\d+\.\d+|0\.0\.0\.0|localhost\b|0x7f[0-9a-f]{6}|2130706433|2852039166|0177\.0\.0\.1|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(?:1[6-9]|2\d|3[01])\.\d+\.\d+|\[(?:0*:){0,7}:?(?:1|ffff:[0-9a-f.:]+)\])|(?:file|gopher|dict):\/\/)/i;
+      /(?:https?:\/\/(?:[^/\s@]+@)?(?:169\.254\.(?:169\.254|170\.2)|100\.100\.100\.200|metadata\.google\.internal|metadata\.tencentyun\.com|instance-data\.ec2\.internal|metadata\.?$|127\.(?:\d{1,3})(?:\.\d{1,3}){0,2}|0\.0\.0\.0|0(?::\d+)?(?:\/|$)|localhost\b|0x(?:7f|0*12|a9fe|c0a8)[0-9a-f]{2,6}|0x[0-9a-f]{1,2}\.(?:0x[0-9a-f]+|\d+)|0177\.(?:0|\d)+\.(?:0|\d)+\.(?:0|\d)+|0251\.0376\.0251\.0376|012\.(?:0|\d)+\.(?:0|\d)+\.(?:0|\d)+|2130706433|2852039166|167772161|3232235521|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(?:1[6-9]|2\d|3[01])\.\d+\.\d+|\[(?:0*:){0,7}:?(?:0|1|ffff:[0-9a-f.:]+)\]|[^/\s]+\.(?:nip\.io|sslip\.io|xip\.io|localtest\.me|lvh\.me)\b)|(?:file|gopher|dict):\/\/)/i;
     if (
       event.sourceType !== 'vulnerability_scan' &&
       event.sourceType !== 'cdn_edge_log' &&
@@ -811,31 +917,51 @@ export class DetectionEngine {
       }
     }
 
-    // Token misuse (JWT alg:none or missing exp)
+    // Token misuse (JWT alg:none, missing signature, kid path traversal/SQLi, or jku/x5u header spoofing)
     const authHeader = headers.authorization ?? '';
     if (authHeader.startsWith('Bearer eyJ')) {
       const parts = authHeader.slice(7).split('.');
       try {
         const jwtHdr = JSON.parse(Buffer.from(parts[0], 'base64url').toString('utf8')) as {
           alg?: string;
+          kid?: unknown;
+          jku?: unknown;
+          x5u?: unknown;
         };
         const jwtClaims =
           parts[1] && parts[1].length > 2
             ? (JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8')) as { exp?: unknown })
             : {};
-        if (jwtHdr.alg?.toLowerCase() === 'none' || !parts[2]) {
+        const hasKidTampering =
+          typeof jwtHdr.kid === 'string' &&
+          /(?:\.\.|\/|\\|'|"|;|\bunion\b|\bselect\b)/i.test(jwtHdr.kid);
+        const hasRemoteJwkSpoof =
+          typeof jwtHdr.jku === 'string' || typeof jwtHdr.x5u === 'string';
+        if (
+          jwtHdr.alg?.toLowerCase() === 'none' ||
+          !parts[2] ||
+          hasKidTampering ||
+          hasRemoteJwkSpoof
+        ) {
           matches.push({
             ruleId: 'API_JWT_ALG_NONE',
             domain: 'api',
             category: 'token_misuse',
-            title: 'Forged or unsigned JWT (alg=none / missing signature) rejected',
+            title:
+              'Forged or tampered JWT header rejected (alg=none, missing sig, kid injection, or jku/x5u spoof)',
             severity: 'critical',
             confidence: 0.99,
             mitreTactic: 'Credential Access (T1528)',
             owaspCategory: 'OWASP API2:2023 Broken Authentication',
             recommendedDecision: 'BLOCK',
             recommendedAction: 'block_ip',
-            evidence: { jwtHeader: jwtHdr, hasExp: Boolean(jwtClaims.exp), path: cleanPath },
+            evidence: {
+              jwtHeader: jwtHdr,
+              hasExp: Boolean(jwtClaims.exp),
+              hasKidTampering,
+              hasRemoteJwkSpoof,
+              path: cleanPath,
+            },
           });
         }
       } catch {
@@ -928,7 +1054,9 @@ export class DetectionEngine {
         `${event.action} ${cleanPath}`
       ) ||
         event.sourceType === 'api_gateway_log') &&
-      /(?:rO0ABX|__proto__|<\s*script\b|http:\/\/169\.254\.169\.254)/i.test(text)
+      /(?:rO0ABX|aced0005|__proto__|<!ENTITY|yaml\.unsafe_load|<\s*script\b|http:\/\/(?:169\.254\.169\.254|100\.100\.100\.200))/i.test(
+        text
+      )
     ) {
       matches.push({
         ruleId: 'API_UNSAFE_CONSUMPTION_001',
@@ -1095,7 +1223,14 @@ export class DetectionEngine {
       });
     }
 
-    const secretHit = SECRET_PATTERNS.find((p) => p.regex.test(text));
+    const hdrObj = (event.attributes.headers ?? {}) as Record<string, unknown>;
+    const authHdrVal =
+      event.sourceType === 'gateway_request' && typeof hdrObj.authorization === 'string'
+        ? hdrObj.authorization
+        : '';
+    const secretScanText =
+      authHdrVal.startsWith('Bearer eyJ') ? text.split(authHdrVal).join('') : text;
+    const secretHit = SECRET_PATTERNS.find((p) => p.regex.test(secretScanText));
     if (secretHit) {
       matches.push({
         ruleId: 'BE_SECRET_LEAK_001',
@@ -1319,7 +1454,7 @@ export class DetectionEngine {
     const toolName = String(event.attributes.toolName ?? '');
     const toolArgsText = JSON.stringify(event.attributes.toolArgs ?? {});
 
-    if (detectPromptInjectionMarkers(promptText || text)) {
+    if (detectPromptInjectionMarkers(promptText) || detectPromptInjectionMarkers(text)) {
       matches.push({
         ruleId: 'AI_PROMPT_INJ_001',
         domain: 'ai_agent',
@@ -1688,6 +1823,10 @@ export class DetectionEngine {
 
     if (
       (headers['transfer-encoding'] && headers['content-length']) ||
+      Boolean(headers['transfer-encoding'] && /chunked\s*,|,\s*chunked|\t/i.test(headers['transfer-encoding'])) ||
+      /(?:\r|\n|%0d|%0a)\s*(?:set-cookie|location|content-length|transfer-encoding|x-[a-z0-9-]+)\s*:/i.test(
+        event.path ?? ''
+      ) ||
       /%252e%252e/i.test(event.path ?? '') ||
       Boolean(event.attributes.gatewayEvasionAttempt)
     ) {
