@@ -38,6 +38,23 @@ interface PlatformBundle {
   jobs: { recent: Array<Record<string, unknown>> };
   deliveries: Array<Record<string, unknown>>;
   auditLogs: Array<Record<string, unknown>>;
+  cyberpolice?: {
+    watchdogActive: boolean;
+    autoBanStrikeThreshold: number;
+    totalRuntimeExceptionsCaught: number;
+    totalBlockedRequests: number;
+    totalAutoBans: number;
+    watchdogSweepsRun: number;
+    activeBannedIps: Array<{ ip: string; reason: string; expiresAt: string }>;
+    recentExceptions: Array<{
+      id: string;
+      type: string;
+      severity: string;
+      sourceIp: string;
+      actionTaken: string;
+      detail: string;
+    }>;
+  };
 }
 
 export default function PlatformConsolePage() {
@@ -63,7 +80,7 @@ export default function PlatformConsolePage() {
     if (loadingRef.current) return;
     loadingRef.current = true;
     try {
-      const [overview, orgs, incidents, jobs, deliveries, auditLogs] = await Promise.all([
+      const [overview, orgs, incidents, jobs, deliveries, auditLogs, cyberpolice] = await Promise.all([
         apiFetch<PlatformBundle['overview']>('/api/v1/platform/overview', { platform: true }),
         apiFetch<{ organizations: PlatformBundle['organizations'] }>(
           '/api/v1/platform/organizations',
@@ -79,6 +96,9 @@ export default function PlatformConsolePage() {
         apiFetch<{ logs: PlatformBundle['auditLogs'] }>('/api/v1/platform/audit-logs', {
           platform: true,
         }),
+        apiFetch<NonNullable<PlatformBundle['cyberpolice']>>('/api/v1/platform/cyberpolice', {
+          platform: true,
+        }).catch(() => undefined),
       ]);
 
       setData({
@@ -88,6 +108,7 @@ export default function PlatformConsolePage() {
         jobs,
         deliveries: deliveries.deliveries,
         auditLogs: auditLogs.logs,
+        cyberpolice,
       });
       setAuthed(true);
       setError(null);
@@ -175,6 +196,27 @@ export default function PlatformConsolePage() {
         body: JSON.stringify({ status: next }),
       });
       setNotice(`Organization ${orgId} is now ${next.toUpperCase()}.`);
+      loadingRef.current = false;
+      await loadPlatform();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function runPlatformWatchdog() {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const cp = await apiFetch<NonNullable<PlatformBundle['cyberpolice']>>(
+        '/api/v1/platform/cyberpolice/sweep',
+        { method: 'POST', platform: true, body: '{}' }
+      );
+      setNotice(
+        `Global CyberPolice sweep complete: ${cp.activeBannedIps.length} active auto-ban(s), ${cp.totalRuntimeExceptionsCaught} exception(s) caught.`
+      );
       loadingRef.current = false;
       await loadPlatform();
     } catch (err) {
@@ -402,6 +444,53 @@ export default function PlatformConsolePage() {
 
         {/* Universal AI Keys */}
         <AiProviderKeysPanel mode="platform" onChanged={loadPlatform} />
+
+        {/* CyberPolice 24/7 Global Runtime Guard */}
+        <div className="rounded-lg border border-[#b94a55]/35 bg-[#10141a] p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#222a34] pb-3">
+            <div className="flex items-center gap-2 font-mono-tech text-xs font-semibold uppercase tracking-wider text-[#edf0f4]">
+              <ShieldCheck className="h-4 w-4 text-[#b94a55]" />
+              CyberPolice 24/7 Global Runtime Guard
+              <span className="rounded-sm border border-[#72a58b]/40 bg-[#72a58b]/12 px-1.5 py-0.5 text-[10px] text-[#8cbca3]">
+                {data.cyberpolice?.watchdogActive ? 'ARMED' : 'ACTIVE'}
+              </span>
+            </div>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={runPlatformWatchdog}
+              className="rounded border border-[#b94a55] bg-[#b94a55] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#8a3640] disabled:opacity-50"
+            >
+              Run Global Watchdog Sweep
+            </button>
+          </div>
+          <div className="mt-3.5 grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div className="rounded border border-[#222a34] bg-[#0b0e12] p-3">
+              <div className="font-mono-tech text-[10px] uppercase text-[#737d8a]">Exceptions Caught</div>
+              <div className="mt-1 font-mono-tech text-xl font-semibold text-[#edf0f4] tabular-nums">
+                {data.cyberpolice?.totalRuntimeExceptionsCaught ?? 0}
+              </div>
+            </div>
+            <div className="rounded border border-[#222a34] bg-[#0b0e12] p-3">
+              <div className="font-mono-tech text-[10px] uppercase text-[#737d8a]">Blocked Requests</div>
+              <div className="mt-1 font-mono-tech text-xl font-semibold text-[#d9808a] tabular-nums">
+                {data.cyberpolice?.totalBlockedRequests ?? 0}
+              </div>
+            </div>
+            <div className="rounded border border-[#222a34] bg-[#0b0e12] p-3">
+              <div className="font-mono-tech text-[10px] uppercase text-[#737d8a]">Auto-Bans Issued</div>
+              <div className="mt-1 font-mono-tech text-xl font-semibold text-[#d4a872] tabular-nums">
+                {data.cyberpolice?.totalAutoBans ?? 0}
+              </div>
+            </div>
+            <div className="rounded border border-[#222a34] bg-[#0b0e12] p-3">
+              <div className="font-mono-tech text-[10px] uppercase text-[#737d8a]">Active Edge Bans</div>
+              <div className="mt-1 font-mono-tech text-xl font-semibold text-[#8cbca3] tabular-nums">
+                {data.cyberpolice?.activeBannedIps.length ?? 0}
+              </div>
+            </div>
+          </div>
+        </div>
 
         {/* Organizations Table */}
         <div className="overflow-hidden rounded-lg border border-[#222a34] bg-[#10141a]">

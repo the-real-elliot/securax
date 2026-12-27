@@ -1,7 +1,7 @@
 'use client';
 
-import React, { useState } from 'react';
-import { AlertOctagon, Check, Plus, RotateCcw, ShieldOff, Sliders } from 'lucide-react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { AlertOctagon, Check, Plus, RotateCcw, Shield, ShieldOff, Sliders } from 'lucide-react';
 import { DecisionBadge } from '@/components/StatusBadge';
 import { apiFetch } from '@/lib/api';
 import type { DashboardBundle } from './types';
@@ -20,6 +20,61 @@ export function ProtectionPanel({
   const [policyDomain, setPolicyDomain] = useState('all');
   const [policyDecision, setPolicyDecision] = useState('BLOCK');
   const [policySeverity, setPolicySeverity] = useState('high');
+  const [cpStatus, setCpStatus] = useState<{
+    watchdogActive: boolean;
+    autoBanStrikeThreshold: number;
+    totalRuntimeExceptionsCaught: number;
+    totalBlockedRequests: number;
+    totalAutoBans: number;
+    totalStrikesRecorded: number;
+    lastWatchdogSweepAt: string | null;
+    activeBannedIps: Array<{ ip: string; reason: string; expiresAt: string }>;
+    recentExceptions: Array<{
+      id: string;
+      timestamp: string;
+      type: string;
+      severity: string;
+      sourceIp: string;
+      method: string;
+      path: string;
+      actionTaken: string;
+      detail: string;
+    }>;
+  } | null>(null);
+
+  const loadCyberPolice = useCallback(async () => {
+    try {
+      const res = await apiFetch<NonNullable<typeof cpStatus>>('/api/v1/cyberpolice/status');
+      setCpStatus(res);
+    } catch {
+      // Non-fatal if user lacks access
+    }
+  }, []);
+
+  useEffect(() => {
+    loadCyberPolice();
+  }, [loadCyberPolice]);
+
+  async function runCyberPoliceSweep() {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await apiFetch<{
+        sweep: { autoBannedIps: string[]; expiredCleared: number };
+        status: NonNullable<typeof cpStatus>;
+      }>('/api/v1/cyberpolice/sweep', { method: 'POST', body: '{}' });
+      setCpStatus(res.status);
+      setNotice(
+        `CyberPolice watchdog sweep complete: ${res.sweep.autoBannedIps.length} repeat attacker(s) auto-banned, ${res.sweep.expiredCleared} expired block(s) cleared.`
+      );
+      await onRefresh();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
 
   const org = data.organization;
   const mode = org?.operating_mode ?? 'ASSIST';
@@ -248,6 +303,86 @@ export function ProtectionPanel({
             {emergencyShutdown ? 'Release Emergency Lockdown' : 'Engage Emergency Shutdown'}
           </button>
         </div>
+      </div>
+
+      {/* CyberPolice 24/7 Runtime Exception & Auto-Ban Watchdog */}
+      <div className="rounded-lg border border-[#b94a55]/35 bg-[#10141a] p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#222a34] pb-3.5">
+          <div className="flex items-center gap-2 font-mono-tech text-xs font-semibold uppercase tracking-wider text-[#edf0f4]">
+            <Shield className="h-4 w-4 text-[#b94a55]" />
+            CyberPolice 24/7 Runtime Guard (Zero-Approval Auto-Ban)
+            <span className="rounded-sm border border-[#72a58b]/40 bg-[#72a58b]/12 px-1.5 py-0.5 text-[10px] text-[#8cbca3]">
+              {cpStatus?.watchdogActive ? 'ARMED' : 'SYNCING'}
+            </span>
+          </div>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={runCyberPoliceSweep}
+            className="inline-flex items-center gap-1.5 rounded border border-[#b94a55] bg-[#b94a55] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#8a3640] disabled:opacity-50"
+          >
+            <Shield className="h-3.5 w-3.5" />
+            Run Watchdog Sweep
+          </button>
+        </div>
+
+        <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className="rounded border border-[#222a34] bg-[#0b0e12] p-3">
+            <div className="font-mono-tech text-[10px] uppercase text-[#737d8a]">Exceptions Caught</div>
+            <div className="mt-1 font-mono-tech text-xl font-semibold text-[#edf0f4] tabular-nums">
+              {cpStatus?.totalRuntimeExceptionsCaught ?? 0}
+            </div>
+          </div>
+          <div className="rounded border border-[#222a34] bg-[#0b0e12] p-3">
+            <div className="font-mono-tech text-[10px] uppercase text-[#737d8a]">Auto-Bans Issued</div>
+            <div className="mt-1 font-mono-tech text-xl font-semibold text-[#d9808a] tabular-nums">
+              {cpStatus?.totalAutoBans ?? 0}
+            </div>
+          </div>
+          <div className="rounded border border-[#222a34] bg-[#0b0e12] p-3">
+            <div className="font-mono-tech text-[10px] uppercase text-[#737d8a]">Active Edge Bans</div>
+            <div className="mt-1 font-mono-tech text-xl font-semibold text-[#d4a872] tabular-nums">
+              {cpStatus?.activeBannedIps.length ?? 0}
+            </div>
+          </div>
+          <div className="rounded border border-[#222a34] bg-[#0b0e12] p-3">
+            <div className="font-mono-tech text-[10px] uppercase text-[#737d8a]">Strike Threshold</div>
+            <div className="mt-1 font-mono-tech text-xl font-semibold text-[#8cbca3] tabular-nums">
+              {cpStatus?.autoBanStrikeThreshold ?? 3} / 5m
+            </div>
+          </div>
+        </div>
+
+        {cpStatus && cpStatus.recentExceptions.length > 0 && (
+          <div className="mt-4 overflow-x-auto rounded border border-[#222a34]">
+            <table className="w-full table-fixed text-left text-xs">
+              <thead className="border-b border-[#222a34] bg-[#171c23] font-mono-tech text-[10px] uppercase text-[#737d8a]">
+                <tr>
+                  <th className="w-28 px-3 py-2">Exception</th>
+                  <th className="w-28 px-2 py-2">Source IP</th>
+                  <th className="w-24 px-2 py-2">Action</th>
+                  <th className="px-3 py-2">Details</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#1a2028]">
+                {cpStatus.recentExceptions.slice(0, 8).map((ex) => (
+                  <tr key={ex.id}>
+                    <td className="truncate px-3 py-2 font-mono-tech text-[10px] text-[#e09199]">
+                      {ex.type}
+                    </td>
+                    <td className="truncate px-2 py-2 font-mono-tech text-[10px] text-[#a9b0ba]">
+                      {ex.sourceIp}
+                    </td>
+                    <td className="px-2 py-2 font-mono-tech text-[10px] uppercase text-[#d4a872]">
+                      {ex.actionTaken}
+                    </td>
+                    <td className="truncate px-3 py-2 text-[11px] text-[#d1d5db]">{ex.detail}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
 
       {/* Remediation Tasks + Active Restrictions */}

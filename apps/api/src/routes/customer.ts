@@ -25,7 +25,7 @@ import { isAllowedFrontendOrigin } from '../lib/origin.js';
 import { validateOutboundUrl } from '../lib/ssrf.js';
 
 export function registerCustomerRoutes(app: FastifyInstance, services: AegisServices): void {
-  const { db, config, auth, audit, analyst, policy, scoring, reporting, scanner, scheduler, aiProviders } =
+  const { db, config, auth, audit, analyst, policy, cyberpolice, scoring, reporting, scanner, scheduler, aiProviders } =
     services;
 
   // --- AUTHENTICATION & ORG REGISTRATION ---
@@ -673,8 +673,28 @@ export function registerCustomerRoutes(app: FastifyInstance, services: AegisServ
     const ctx = await auth.authenticateRequest(req, { requiredScope: 'policies:write' });
     if (ctx.kind === 'user') auth.requireRole(ctx, ['owner', 'admin', 'analyst']);
     const { id } = req.params as { id: string };
+    const existing = await db.get<{ target: string }>(
+      `SELECT target FROM active_restrictions WHERE id = $1 AND org_id = $2`,
+      [id, ctx.orgId]
+    );
     await policy.releaseRestriction(ctx.orgId!, id, ctx.email ?? 'operator', req.ip);
+    if (existing?.target) {
+      cyberpolice.unbanTarget(ctx.orgId!, existing.target);
+    }
     return { ok: true };
+  });
+
+  // --- CYBERPOLICE 24/7 RUNTIME WATCHDOG ---
+  app.get('/api/v1/cyberpolice/status', async (req) => {
+    const ctx = await auth.authenticateRequest(req);
+    return cyberpolice.getStatus(ctx.orgId!);
+  });
+
+  app.post('/api/v1/cyberpolice/sweep', async (req) => {
+    const ctx = await auth.authenticateRequest(req);
+    if (ctx.kind === 'user') auth.requireRole(ctx, ['owner', 'admin', 'analyst']);
+    const sweep = await cyberpolice.runWatchdogSweep(ctx.orgId!);
+    return { sweep, status: cyberpolice.getStatus(ctx.orgId!) };
   });
 
   // --- SCORES ---

@@ -3,12 +3,14 @@ import type { AegisDatabase } from '../db/database.js';
 import { generateId } from '../lib/crypto.js';
 import { securityEventBus } from '../lib/events-bus.js';
 import type { CentralAiSecurityAnalyst } from './analyst.js';
+import type { CyberPoliceGuard } from './cyberpolice.js';
 import type { PolicyAndProtectionService } from './policy.js';
 import type { ReportingAndNotificationService } from './reporting.js';
 import type { VulnerabilityScannerService } from './scanner.js';
 
 export class AutomationSchedulerService {
   private timer: ReturnType<typeof setInterval> | null = null;
+  private watchdogTimer: ReturnType<typeof setInterval> | null = null;
   private isSweeping = false;
 
   constructor(
@@ -16,21 +18,33 @@ export class AutomationSchedulerService {
     private readonly scanner: VulnerabilityScannerService,
     private readonly analyst: CentralAiSecurityAnalyst,
     private readonly policy: PolicyAndProtectionService,
-    private readonly reporting: ReportingAndNotificationService
+    private readonly reporting: ReportingAndNotificationService,
+    private readonly cyberpolice?: CyberPoliceGuard
   ) {}
 
   start(tickIntervalMs = 60_000): void {
-    if (this.timer) return;
-    this.timer = setInterval(() => {
-      void this.tickAllOrganizations();
-    }, tickIntervalMs);
-    this.timer.unref?.();
+    if (!this.timer) {
+      this.timer = setInterval(() => {
+        void this.tickAllOrganizations();
+      }, tickIntervalMs);
+      this.timer.unref?.();
+    }
+    if (!this.watchdogTimer && this.cyberpolice) {
+      this.watchdogTimer = setInterval(() => {
+        void this.cyberpolice?.runWatchdogSweepAll();
+      }, 30_000);
+      this.watchdogTimer.unref?.();
+    }
   }
 
   stop(): void {
     if (this.timer) {
       clearInterval(this.timer);
       this.timer = null;
+    }
+    if (this.watchdogTimer) {
+      clearInterval(this.watchdogTimer);
+      this.watchdogTimer = null;
     }
   }
 

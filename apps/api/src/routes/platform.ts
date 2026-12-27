@@ -9,7 +9,7 @@ import { securityEventBus } from '../lib/events-bus.js';
 import { isAllowedFrontendOrigin } from '../lib/origin.js';
 
 export function registerPlatformRoutes(app: FastifyInstance, services: AegisServices): void {
-  const { db, auth, audit, queue, reporting, aiProviders } = services;
+  const { db, auth, audit, queue, reporting, aiProviders, cyberpolice } = services;
 
   app.get('/api/v1/platform/overview', async (req) => {
     await auth.requirePlatformOwner(req);
@@ -162,6 +162,17 @@ export function registerPlatformRoutes(app: FastifyInstance, services: AegisServ
   app.get('/api/v1/platform/audit-logs/verify', async (req) => {
     await auth.requirePlatformOwner(req);
     return audit.verifyChain(null);
+  });
+
+  app.get('/api/v1/platform/cyberpolice', async (req) => {
+    await auth.requirePlatformOwner(req);
+    return cyberpolice.getStatus(null);
+  });
+
+  app.post('/api/v1/platform/cyberpolice/sweep', async (req) => {
+    await auth.requirePlatformOwner(req);
+    await cyberpolice.runWatchdogSweepAll();
+    return cyberpolice.getStatus(null);
   });
 
   // --- PLATFORM-WIDE AI PROVIDER API KEYS (BYOK: OpenAI, Claude, Gemini, Groq, Custom) ---

@@ -628,10 +628,10 @@ export class PolicyAndProtectionService {
     });
   }
 
-  private async activateRestriction(params: {
+  async activateRestriction(params: {
     orgId: string;
     projectId: string;
-    remediationId: string;
+    remediationId: string | null;
     restrictionType: RemediationActionType;
     target: string;
     reason: string;
