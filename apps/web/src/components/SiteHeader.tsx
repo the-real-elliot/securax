@@ -15,15 +15,15 @@ export function SiteHeader({ active }: { active?: 'home' | 'docs' | 'login' }) {
   }, []);
 
   const navLinks = [
-    { href: '/#architecture', label: 'Architecture' },
+    { href: '/#product', label: 'Product' },
     { href: '/#capabilities', label: 'Capabilities' },
-    { href: '/#workflow', label: 'Workflow' },
-    { href: '/#integrations', label: 'Integrations' },
+    { href: '/#solutions', label: 'Solutions' },
+    { href: '/#security', label: 'Security' },
     { href: '/docs', label: 'Documentation', isActive: active === 'docs' },
   ];
 
   return (
-    <header className="sticky top-0 z-40 border-b border-[#222a34] bg-[#07090c]/90">
+    <header className="sticky top-0 z-40 border-b border-[#222a34] bg-[#07090c]">
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6">
         <Link
           href="/"
@@ -50,38 +50,46 @@ export function SiteHeader({ active }: { active?: 'home' | 'docs' | 'login' }) {
           ))}
         </nav>
 
-        {/* Desktop Auth Actions */}
+        {/* Desktop Actions */}
         <div className="hidden shrink-0 items-center gap-2.5 lg:flex">
-          <Link
-            href="/platform"
-            className="whitespace-nowrap rounded border border-[#222a34] bg-[#10141a] px-3 py-1.5 text-xs font-medium text-[#a9b0ba] transition-colors hover:border-[#323c49] hover:text-[#edf0f4]"
-          >
-            Platform Admin
-          </Link>
           {hasSession ? (
-            <Link
-              href="/dashboard"
-              className="whitespace-nowrap rounded border border-[#b94a55] bg-[#b94a55] px-3.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#702f39]"
-            >
-              Open Console
-            </Link>
+            <>
+              <Link
+                href="/#product"
+                className="whitespace-nowrap rounded border border-[#323c49] bg-[#10141a] px-3 py-1.5 text-xs font-medium text-[#edf0f4] transition-colors hover:bg-[#14171f]"
+              >
+                Explore Platform
+              </Link>
+              <Link
+                href="/dashboard"
+                className="whitespace-nowrap rounded border border-[#b94a55] bg-[#b94a55] px-3.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#8a3640]"
+              >
+                Open Console
+              </Link>
+            </>
           ) : (
             <>
               <Link
                 href="/login?mode=login"
-                className={`whitespace-nowrap rounded border px-3 py-1.5 text-xs font-medium transition-colors ${
+                className={`whitespace-nowrap px-2.5 py-1.5 text-xs font-medium transition-colors ${
                   active === 'login'
-                    ? 'border-[#323c49] bg-[#1e242d] text-[#edf0f4]'
-                    : 'border-[#323c49] bg-[#10141a] text-[#edf0f4] hover:bg-[#14171f]'
+                    ? 'text-[#edf0f4]'
+                    : 'text-[#a9b0ba] hover:text-[#edf0f4]'
                 }`}
               >
                 Sign In
               </Link>
               <Link
-                href="/login?mode=register"
-                className="whitespace-nowrap rounded border border-[#b94a55] bg-[#b94a55] px-3.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#702f39]"
+                href="/#product"
+                className="whitespace-nowrap rounded border border-[#323c49] bg-[#10141a] px-3 py-1.5 text-xs font-medium text-[#edf0f4] transition-colors hover:bg-[#14171f]"
               >
-                Provision Tenant
+                Explore Platform
+              </Link>
+              <Link
+                href="/login?mode=register"
+                className="whitespace-nowrap rounded border border-[#b94a55] bg-[#b94a55] px-3.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#8a3640]"
+              >
+                Get Started
               </Link>
             </>
           )}
@@ -102,7 +110,7 @@ export function SiteHeader({ active }: { active?: 'home' | 'docs' | 'login' }) {
       {/* Mobile / Tablet Drawer */}
       {mobileOpen && (
         <div className="border-t border-[#222a34] bg-[#0b0e12] px-4 py-4 lg:hidden">
-          <nav className="flex flex-col space-y-2.5" aria-label="Mobile Navigation">
+          <nav className="flex flex-col space-y-2" aria-label="Mobile Navigation">
             {navLinks.map((item) => (
               <Link
                 key={item.href}
@@ -114,20 +122,13 @@ export function SiteHeader({ active }: { active?: 'home' | 'docs' | 'login' }) {
               </Link>
             ))}
             <div className="my-2 border-t border-[#222a34]" />
-            <Link
-              href="/platform"
-              onClick={() => setMobileOpen(false)}
-              className="rounded border border-[#222a34] bg-[#10141a] px-3 py-2 text-center text-xs font-medium text-[#a9b0ba]"
-            >
-              Platform Admin Console
-            </Link>
             {hasSession ? (
               <Link
                 href="/dashboard"
                 onClick={() => setMobileOpen(false)}
                 className="rounded border border-[#b94a55] bg-[#b94a55] px-3 py-2 text-center text-xs font-medium text-white"
               >
-                Open Security Console
+                Open Console
               </Link>
             ) : (
               <div className="grid grid-cols-2 gap-2">
@@ -143,7 +144,7 @@ export function SiteHeader({ active }: { active?: 'home' | 'docs' | 'login' }) {
                   onClick={() => setMobileOpen(false)}
                   className="rounded border border-[#b94a55] bg-[#b94a55] px-3 py-2 text-center text-xs font-medium text-white"
                 >
-                  Provision Tenant
+                  Get Started
                 </Link>
               </div>
             )}

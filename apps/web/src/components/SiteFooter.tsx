@@ -14,16 +14,14 @@ export function SiteFooter() {
               <SecuraxLogo size="footer" />
             </Link>
             <div className="space-y-1 pt-1">
-              <div className="font-mono-tech text-xs font-medium tracking-[0.08em] text-[#edf0f4]">
-                AUTONOMOUS AI SECURITY ANALYST
-              </div>
-              <div className="font-mono-tech text-[11px] tracking-[0.12em] text-[#a9b0ba]">
-                DETECT. INVESTIGATE. PROTECT. REMEDIATE.
+              <div className="font-mono-tech text-[11px] font-medium tracking-[0.14em] text-[#edf0f4]">
+                DETECT. INVESTIGATE. PROTECT. RESPOND.
               </div>
             </div>
             <p className="max-w-sm text-xs leading-relaxed text-[#737d8a]">
-              Unified inline security gateway, continuous telemetry ingestion, multi-domain threat
-              detection, and verified remediation infrastructure.
+              An intelligent security platform that helps organizations detect threats, investigate
+              suspicious activity, protect digital infrastructure, and respond to security
+              incidents.
             </p>
           </div>
 
@@ -34,23 +32,23 @@ export function SiteFooter() {
               </div>
               <ul className="mt-3 space-y-2 text-xs text-[#a9b0ba]">
                 <li>
-                  <Link href="/#architecture" className="hover:text-white">
-                    API Architecture
-                  </Link>
-                </li>
-                <li>
-                  <Link href="/#gateway" className="hover:text-white">
-                    Inline Reverse Proxy
-                  </Link>
-                </li>
-                <li>
-                  <Link href="/#telemetry" className="hover:text-white">
-                    Passive Log Monitoring
+                  <Link href="/#product" className="hover:text-white">
+                    Product Overview
                   </Link>
                 </li>
                 <li>
                   <Link href="/#capabilities" className="hover:text-white">
-                    Detection Matrix
+                    Capabilities
+                  </Link>
+                </li>
+                <li>
+                  <Link href="/#solutions" className="hover:text-white">
+                    Solutions
+                  </Link>
+                </li>
+                <li>
+                  <Link href="/#security" className="hover:text-white">
+                    Security &amp; Governance
                   </Link>
                 </li>
               </ul>
@@ -58,27 +56,27 @@ export function SiteFooter() {
 
             <div>
               <div className="font-mono-tech text-[11px] font-medium uppercase tracking-wider text-[#737d8a]">
-                Developers
+                Resources
               </div>
               <ul className="mt-3 space-y-2 text-xs text-[#a9b0ba]">
                 <li>
                   <Link href="/docs" className="hover:text-white">
-                    API &amp; SDK Reference
+                    Documentation
                   </Link>
                 </li>
                 <li>
-                  <Link href="/docs#typescript-sdk" className="hover:text-white">
-                    TypeScript SDK
+                  <Link href="/docs#getting-started" className="hover:text-white">
+                    Getting Started
                   </Link>
                 </li>
                 <li>
-                  <Link href="/docs#nginx-proxy" className="hover:text-white">
-                    NGINX Reverse Proxy
+                  <Link href="/docs#onboarding" className="hover:text-white">
+                    Customer Onboarding
                   </Link>
                 </li>
                 <li>
-                  <Link href="/docs#python-otlp" className="hover:text-white">
-                    Python &amp; OTLP Adapter
+                  <Link href="/docs#security-privacy" className="hover:text-white">
+                    Security &amp; Privacy
                   </Link>
                 </li>
               </ul>
@@ -86,27 +84,22 @@ export function SiteFooter() {
 
             <div>
               <div className="font-mono-tech text-[11px] font-medium uppercase tracking-wider text-[#737d8a]">
-                Consoles
+                Workspace
               </div>
               <ul className="mt-3 space-y-2 text-xs text-[#a9b0ba]">
                 <li>
                   <Link href="/login?mode=login" className="hover:text-white">
-                    Customer Sign In
+                    Sign In
                   </Link>
                 </li>
                 <li>
                   <Link href="/login?mode=register" className="hover:text-white">
-                    Provision Organization
+                    Get Started
                   </Link>
                 </li>
                 <li>
                   <Link href="/dashboard" className="hover:text-white">
-                    Security Operations Console
-                  </Link>
-                </li>
-                <li>
-                  <Link href="/platform" className="hover:text-white">
-                    Platform Owner Console
+                    Security Console
                   </Link>
                 </li>
               </ul>
@@ -115,8 +108,8 @@ export function SiteFooter() {
         </div>
 
         <div className="mt-10 flex flex-wrap items-center justify-between gap-3 border-t border-[#222a34] pt-6 font-mono-tech text-[11px] text-[#737d8a]">
-          <span>SECURAX Security Infrastructure API v2</span>
-          <span>API: /api/v1/* · Proxy: /gateway/:projectSlug/*</span>
+          <span>SECURAX · Enterprise Security Platform</span>
+          <span>DETECT. INVESTIGATE. PROTECT. RESPOND.</span>
         </div>
       </div>
     </footer>

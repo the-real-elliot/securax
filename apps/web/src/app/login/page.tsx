@@ -1,7 +1,6 @@
 'use client';
 
 import React, { Suspense, useEffect, useState } from 'react';
-import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { ArrowRight, Eye, EyeOff, Lock, ShieldCheck } from 'lucide-react';
 import { SecuraxLogo } from '@/components/SecuraxLogo';
@@ -23,7 +22,7 @@ function LoginView() {
   const [ownerName, setOwnerName] = useState('');
   const [ownerEmail, setOwnerEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [projectName, setProjectName] = useState('Production Edge');
+  const [projectName, setProjectName] = useState('Production Environment');
   const [upstreamUrl, setUpstreamUrl] = useState('');
 
   // Login fields
@@ -115,49 +114,46 @@ function LoginView() {
 
       <main className="mx-auto flex w-full max-w-6xl flex-1 items-center px-4 py-12 sm:px-6">
         <div className="grid w-full grid-cols-1 gap-8 lg:grid-cols-12">
-          {/* Brand & Tenant Context */}
+          {/* Brand & Workspace Context */}
           <div className="flex flex-col justify-between rounded-lg border border-[#222a34] bg-[#0b0e12] p-6 sm:p-8 lg:col-span-5">
             <div className="space-y-6">
               <SecuraxLogo size="footer" />
 
               <div>
-                <div className="font-mono-tech text-[11px] uppercase tracking-[0.1em] text-[#cf6670]">
-                  AUTONOMOUS AI SECURITY ANALYST
+                <div className="font-mono-tech text-[11px] uppercase tracking-[0.12em] text-[#cf6670]">
+                  SECURAX SECURITY WORKSPACE
                 </div>
                 <h1 className="mt-2 text-2xl font-semibold tracking-tight text-[#edf0f4]">
                   {mode === 'register'
-                    ? 'Provision an isolated security tenant'
+                    ? 'Create your organization workspace'
                     : 'Sign in to your security console'}
                 </h1>
                 <p className="mt-2 text-xs leading-relaxed text-[#a9b0ba]">
-                  Customer workspaces are strictly tenant-isolated and issue scoped central API
-                  credentials with HMAC request signing and baseline posture tracking.
+                  Manage protected environments, review threat investigations, track security
+                  posture, and coordinate incident response from a dedicated, isolated workspace.
                 </p>
               </div>
 
-              <div className="space-y-2.5 border-t border-[#222a34] pt-5 text-xs text-[#d1d5db]">
+              <div className="space-y-3 border-t border-[#222a34] pt-5 text-xs text-[#d1d5db]">
                 <div className="flex items-start gap-2.5">
                   <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#72a58b]" />
                   <span>
-                    Defaults new organizations to <code className="font-mono-tech">fail_closed</code>{' '}
-                    gateway posture and zero-approval <code className="font-mono-tech">AUTONOMOUS</code> mode.
+                    Strict organization isolation with role-based access controls and full audit
+                    accountability.
                   </span>
                 </div>
                 <div className="flex items-start gap-2.5">
                   <Lock className="mt-0.5 h-4 w-4 shrink-0 text-[#b94a55]" />
                   <span>
-                    Platform administrators authenticate separately on the{' '}
-                    <Link href="/platform" className="text-[#edf0f4] underline underline-offset-2">
-                      Platform Console
-                    </Link>
-                    .
+                    Configurable response policies let your security team balance protection and
+                    operator oversight.
                   </span>
                 </div>
               </div>
             </div>
 
-            <div className="mt-8 border-t border-[#222a34] pt-4 font-mono-tech text-[11px] tracking-wider text-[#737d8a]">
-              DETECT. INVESTIGATE. PROTECT. REMEDIATE.
+            <div className="mt-8 border-t border-[#222a34] pt-4 font-mono-tech text-[11px] tracking-[0.12em] text-[#737d8a]">
+              DETECT. INVESTIGATE. PROTECT. RESPOND.
             </div>
           </div>
 
@@ -190,7 +186,7 @@ function LoginView() {
                     : 'text-[#737d8a] hover:text-[#a9b0ba]'
                 }`}
               >
-                Provision Organization
+                Get Started
               </button>
             </div>
 
@@ -210,7 +206,7 @@ function LoginView() {
                     required
                     value={organizationName}
                     onChange={(e) => setOrganizationName(e.target.value)}
-                    placeholder="Acme Infrastructure Inc."
+                    placeholder="Acme Corporation"
                     className="w-full rounded border border-[#323c49] bg-[#07090c] px-3 py-2 text-sm text-[#edf0f4] placeholder-[#737d8a] focus:border-[#b94a55] focus:outline-none"
                   />
                 </div>
@@ -218,7 +214,7 @@ function LoginView() {
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div>
                     <label className="mb-1.5 block font-mono-tech text-[11px] uppercase text-[#a9b0ba]">
-                      Administrator Name
+                      Full Name
                     </label>
                     <input
                       required
@@ -237,7 +233,7 @@ function LoginView() {
                       type="email"
                       value={ownerEmail}
                       onChange={(e) => setOwnerEmail(e.target.value)}
-                      placeholder="sec@acme.io"
+                      placeholder="security@company.com"
                       className="w-full rounded border border-[#323c49] bg-[#07090c] px-3 py-2 text-sm text-[#edf0f4] placeholder-[#737d8a] focus:border-[#b94a55] focus:outline-none"
                     />
                   </div>
@@ -254,7 +250,7 @@ function LoginView() {
                       type={showPass ? 'text' : 'password'}
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
-                      placeholder="Enter strong password"
+                      placeholder="Create a strong password"
                       className="w-full rounded border border-[#323c49] bg-[#07090c] py-2 pl-3 pr-10 text-sm text-[#edf0f4] placeholder-[#737d8a] focus:border-[#b94a55] focus:outline-none"
                     />
                     <button
@@ -271,23 +267,23 @@ function LoginView() {
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div>
                     <label className="mb-1.5 block font-mono-tech text-[11px] uppercase text-[#a9b0ba]">
-                      Initial Project
+                      Initial Environment
                     </label>
                     <input
                       value={projectName}
                       onChange={(e) => setProjectName(e.target.value)}
-                      placeholder="Production Edge"
+                      placeholder="Production Environment"
                       className="w-full rounded border border-[#323c49] bg-[#07090c] px-3 py-2 text-sm text-[#edf0f4] placeholder-[#737d8a] focus:border-[#b94a55] focus:outline-none"
                     />
                   </div>
                   <div>
                     <label className="mb-1.5 block font-mono-tech text-[11px] uppercase text-[#a9b0ba]">
-                      Upstream Backend URL (Optional)
+                      Primary Application URL (Optional)
                     </label>
                     <input
                       value={upstreamUrl}
                       onChange={(e) => setUpstreamUrl(e.target.value)}
-                      placeholder="https://api.acme.io"
+                      placeholder="https://app.company.com"
                       className="w-full rounded border border-[#323c49] bg-[#07090c] px-3 py-2 text-sm text-[#edf0f4] placeholder-[#737d8a] focus:border-[#b94a55] focus:outline-none"
                     />
                   </div>
@@ -296,9 +292,9 @@ function LoginView() {
                 <button
                   disabled={loading}
                   type="submit"
-                  className="flex w-full items-center justify-center gap-2 rounded border border-[#b94a55] bg-[#b94a55] px-4 py-2.5 text-xs font-medium text-white transition-colors hover:bg-[#702f39] disabled:opacity-50"
+                  className="flex w-full items-center justify-center gap-2 rounded border border-[#b94a55] bg-[#b94a55] px-4 py-2.5 text-xs font-medium text-white transition-colors hover:bg-[#8a3640] disabled:opacity-50"
                 >
-                  {loading ? 'Provisioning Organization...' : 'Create Organization & Issue API Key'}
+                  {loading ? 'Creating Workspace...' : 'Create Organization Workspace'}
                   <ArrowRight className="h-3.5 w-3.5" />
                 </button>
               </form>
@@ -313,7 +309,7 @@ function LoginView() {
                     type="email"
                     value={loginEmail}
                     onChange={(e) => setLoginEmail(e.target.value)}
-                    placeholder="operator@organization.io"
+                    placeholder="name@company.com"
                     className="w-full rounded border border-[#323c49] bg-[#07090c] px-3 py-2 text-sm text-[#edf0f4] placeholder-[#737d8a] focus:border-[#b94a55] focus:outline-none"
                   />
                 </div>
@@ -343,9 +339,9 @@ function LoginView() {
                 <button
                   disabled={loading}
                   type="submit"
-                  className="flex w-full items-center justify-center gap-2 rounded border border-[#b94a55] bg-[#b94a55] px-4 py-2.5 text-xs font-medium text-white transition-colors hover:bg-[#702f39] disabled:opacity-50"
+                  className="flex w-full items-center justify-center gap-2 rounded border border-[#b94a55] bg-[#b94a55] px-4 py-2.5 text-xs font-medium text-white transition-colors hover:bg-[#8a3640] disabled:opacity-50"
                 >
-                  {loading ? 'Authenticating...' : 'Sign In to Security Console'}
+                  {loading ? 'Signing In...' : 'Sign In'}
                   <ArrowRight className="h-3.5 w-3.5" />
                 </button>
               </form>
@@ -364,7 +360,7 @@ export default function LoginPage() {
     <Suspense
       fallback={
         <div className="flex min-h-screen items-center justify-center bg-[#07090c] font-mono-tech text-xs text-[#a9b0ba]">
-          Loading authentication console...
+          Loading workspace...
         </div>
       }
     >

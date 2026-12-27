@@ -155,7 +155,7 @@ export async function buildApp(
         detail: 'Ambiguous Transfer-Encoding and Content-Length headers rejected (TE.CL/CL.TE smuggling)',
       });
       return reply.code(400).send({
-        error: 'Ambiguous HTTP Transfer-Encoding/Content-Length rejected (CyberPolice Smuggling Guard)',
+        error: 'Malformed HTTP request rejected by security policy',
       });
     }
 
@@ -223,8 +223,7 @@ export async function buildApp(
       if (activeBan) {
         cyberpolice.incrementBlocked();
         return reply.code(403).send({
-          error: 'Blocked by SECURAX CyberPolice autonomous defense',
-          reason: activeBan.reason,
+          error: 'Request blocked by security policy',
           expiresAt: new Date(activeBan.expiresAtMs).toISOString(),
         });
       }

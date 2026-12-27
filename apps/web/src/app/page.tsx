@@ -2,94 +2,211 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { ArrowRight, Check } from 'lucide-react';
-import { ArchitectureFlow } from '@/components/ArchitectureFlow';
-import { SecuraxLogo } from '@/components/SecuraxLogo';
+import {
+  Activity,
+  ArrowRight,
+  Check,
+  FileText,
+  Layers,
+  Lock,
+  Shield,
+  Sparkles,
+  Waypoints,
+} from 'lucide-react';
+import { SecuraxEmblem } from '@/components/SecuraxLogo';
 import { SiteFooter } from '@/components/SiteFooter';
 import { SiteHeader } from '@/components/SiteHeader';
 
-const DETECTION_MATRIX = [
+const LIFECYCLE = [
   {
-    domain: 'Website',
-    rules: '21',
-    standards: 'OWASP A01–A10:2021 · MITRE ATT&CK',
-    focus: 'SQLi, XSS, deserialization RCE, Shellshock, Unicode smuggling, LDAP/XPath, SSRF, CSRF',
+    code: '01',
+    phase: 'DETECT',
+    title: 'Real-time visibility & risk identification',
+    description:
+      'Continuously monitors application traffic and connected infrastructure activity to identify suspicious behavior and emerging risks.',
   },
   {
-    domain: 'API Security',
-    rules: '20',
-    standards: 'OWASP API1–API10:2023 · CVE-2025-29927',
-    focus: 'Middleware bypass, BOLA/IDOR, BFLA, JWT tampering, GraphQL abuse, header spoofing',
+    code: '02',
+    phase: 'INVESTIGATE',
+    title: 'Contextual correlation & analysis',
+    description:
+      'Brings related security signals into structured investigations that clarify root cause, affected systems, and evidence.',
   },
   {
-    domain: 'Backend & Secrets',
-    rules: '9',
-    standards: 'OWASP A02/A05/A06/A09 · MITRE T1496',
-    focus: 'Cryptominers, C2 droppers, Stripe/Slack/cloud secret redaction, debug & stack trace leaks',
+    code: '03',
+    phase: 'PROTECT',
+    title: 'Policy-driven application & access defense',
+    description:
+      'Applies configurable security policies to inspect requests, help prevent unauthorized activity, and reduce exposure across connected services.',
   },
   {
-    domain: 'Database Audit',
-    rules: '6',
-    standards: 'MITRE T1048 / T1098',
-    focus: 'NoSQL injection, bulk row exfiltration, privilege escalation, TLS/public config gaps',
-  },
-  {
-    domain: 'AI Agents',
-    rules: '10',
-    standards: 'OWASP LLM01–LLM08 · MCP03 · MITRE ATLAS',
-    focus: 'MCP tool poisoning, Markdown exfil, prompt injection, RAG poisoning, cross-tenant leaks',
-  },
-  {
-    domain: 'Cloud & Kubernetes',
-    rules: '8',
-    standards: 'OWASP A03:2025 · MITRE T1098 / T1195 / T1611',
-    focus: 'CI/CD supply chain, Terraform secrets, wildcard IAM, public storage, IMDSv1, privileged K8s',
-  },
-  {
-    domain: 'CDN & Edge',
-    rules: '6',
-    standards: 'MITRE T1557 / T1562 / T1584',
-    focus: 'Cache poisoning, cache deception, origin IP bypass, request smuggling, weak TLS, DNS CNAME',
+    code: '04',
+    phase: 'RESPOND',
+    title: 'Controlled action & verified reporting',
+    description:
+      'Coordinates reversible containment, remediation guidance, stakeholder notifications, and audit-ready security reporting.',
   },
 ];
 
-const WORKFLOW_STEPS = [
+const CAPABILITIES = [
   {
-    step: '01',
-    title: 'Neutralize Untrusted Content',
+    id: '01',
+    icon: Activity,
+    title: 'Threat Intelligence',
+    summary: 'Identify suspicious patterns and emerging security risks.',
     detail:
-      'Wraps incoming request payloads and telemetry inside randomized per-invocation delimiters to isolate embedded prompt-injection directives.',
+      'Continuously identifies suspicious activity through layered security analysis across application requests and operational events, highlighting anomalies with clear context.',
+    outcomes: [
+      'Layered pattern and behavioral analysis',
+      'Correlated multi-signal risk scoring',
+      'Prioritized severity and confidence indicators',
+    ],
   },
   {
-    step: '02',
-    title: 'Correlate Cross-Domain Signals',
+    id: '02',
+    icon: Shield,
+    title: 'Application Security',
+    summary: 'Monitor and protect web applications and APIs.',
     detail:
-      'Joins related events within a 15-minute window by source IP, actor ID, session ID, and trace ID across gateway, database, cloud, and AI logs.',
+      'Evaluates incoming application and API activity against organization policies to surface misuse, restrict suspicious traffic, and safeguard sensitive responses.',
+    outcomes: [
+      'Active request validation and policy decisions',
+      'API abuse and unauthorized access monitoring',
+      'Sensitive data exposure screening',
+    ],
   },
   {
-    step: '03',
-    title: 'Document Visibility Gaps',
+    id: '03',
+    icon: Layers,
+    title: 'Infrastructure Security',
+    summary: 'Gain visibility into infrastructure security posture.',
     detail:
-      'Explicitly records missing telemetry planes instead of fabricating root causes when evidence is incomplete.',
+      'Connects existing environments—including web services, backends, data stores, cloud resources, and edge layers—into a single posture view with continuous scoring.',
+    outcomes: [
+      'Unified posture scores across security domains',
+      'Configuration and exposure assessments',
+      'Transparent attribution for every score change',
+    ],
   },
   {
-    step: '04',
-    title: 'Generate Code & Config Patches',
+    id: '04',
+    icon: Sparkles,
+    title: 'AI Security Analysis',
+    summary: 'Investigate suspicious events and correlate relevant security signals.',
     detail:
-      'Produces concrete remediation patches in TypeScript, Nginx, SQL, Terraform HCL, IAM JSON, and Kubernetes YAML.',
+      'AI-assisted investigation synthesizes related events into clear, evidence-backed findings, explicitly noting missing visibility rather than guessing about inaccessible systems.',
+    outcomes: [
+      'Structured root-cause and impact summaries',
+      'Evidence retention tied to each finding',
+      'Dedicated protection monitoring for AI-enabled workflows',
+    ],
   },
   {
-    step: '05',
-    title: 'Enforce Reversible Controls',
+    id: '05',
+    icon: Waypoints,
+    title: 'Incident Response',
+    summary: 'Coordinate security actions with appropriate authorization.',
     detail:
-      'Executes IP blocks, session suspensions, key restrictions, AI tool limits, or virtual header patches according to OBSERVE, ASSIST, or AUTONOMOUS policy.',
+      'Configurable security response balances automation with operator oversight, supporting observe-only monitoring, approval-based workflows, and reversible containment.',
+    outcomes: [
+      'Automated and approval-based response policies',
+      'Temporary restrictions with rollback support',
+      'Resolution verification against subsequent activity',
+    ],
   },
   {
-    step: '06',
-    title: 'Verify Against Subsequent Logs',
+    id: '06',
+    icon: FileText,
+    title: 'Security Reporting',
+    summary: 'Generate structured reports, investigation records, and remediation recommendations.',
     detail:
-      'Monitors incoming clean traffic and scan results to confirm remediation effectiveness or detect regressions automatically.',
+      'Produces executive summaries, exportable spreadsheets, remediation guidance, and configurable alerts so security owners and stakeholders remain informed.',
+    outcomes: [
+      'Scheduled and on-demand posture reports',
+      'Downloadable spreadsheet and summary formats',
+      'Escalation routing to preferred notification channels',
+    ],
   },
+];
+
+const SOLUTIONS = [
+  {
+    audience: 'Web & API Engineering',
+    title: 'Protect customer-facing applications',
+    description:
+      'Screen live application traffic, identify misuse early, and receive concrete remediation recommendations without fragmented tooling.',
+    highlights: [
+      'Consistent policy enforcement for web and API services',
+      'Clear visibility into blocked, throttled, or reviewed activity',
+      'Actionable fixes tied to observed application events',
+    ],
+  },
+  {
+    audience: 'Platform & Infrastructure Teams',
+    title: 'Unify posture across environments',
+    description:
+      'Bring operational logs, configuration assessments, and security events from connected infrastructure into one centralized monitoring workspace.',
+    highlights: [
+      'Continuous posture visibility across environments',
+      'Scheduled exposure and configuration checks',
+      'Centralized asset inventory and change awareness',
+    ],
+  },
+  {
+    audience: 'Teams Building AI Applications',
+    title: 'Monitor agent and tool activity',
+    description:
+      'Observe AI-assisted workflows alongside traditional applications to help identify prompt misuse, unsafe tool requests, and unexpected data exposure.',
+    highlights: [
+      'Dedicated AI security posture tracking',
+      'Oversight of sensitive automated actions',
+      'Unified reporting across AI and core services',
+    ],
+  },
+  {
+    audience: 'Security Operations & Leadership',
+    title: 'Operate with clarity and accountability',
+    description:
+      'Track open investigations, approve or roll back containment actions, review audit trails, and distribute concise security posture reports.',
+    highlights: [
+      'Role-based access and organization isolation',
+      'Tamper-evident operational audit history',
+      'Executive-ready exports and escalation policies',
+    ],
+  },
+];
+
+const GOVERNANCE_PILLARS = [
+  {
+    title: 'Strict Organization Isolation',
+    detail:
+      'Each organization operates within an isolated workspace with role-based access controls and scoped integration credentials.',
+  },
+  {
+    title: 'Evidence-First Investigations',
+    detail:
+      'Findings remain grounded in observed events and explicitly document gaps in telemetry rather than inventing unverified issues.',
+  },
+  {
+    title: 'Controlled Response & Rollback',
+    detail:
+      'Security actions operate under customer-defined policies, with approval controls, reversible containment, and emergency override options.',
+  },
+  {
+    title: 'Auditable Operations',
+    detail:
+      'Administrative actions, policy updates, containment steps, and score changes are recorded in an exportable accountability trail.',
+  },
+];
+
+const COVERED_SURFACES = [
+  'Web Applications',
+  'APIs & Services',
+  'Edge & Delivery',
+  'Backend Systems',
+  'Data Stores',
+  'Cloud Environments',
+  'AI Applications',
 ];
 
 export default function HomePage() {
@@ -98,417 +215,304 @@ export default function HomePage() {
       <SiteHeader active="home" />
 
       <main>
-        {/* 2. Hero Section */}
+        {/* Hero */}
         <section className="border-b border-[#222a34] securax-grid-surface">
-          <div className="mx-auto grid max-w-7xl grid-cols-1 items-center gap-10 px-4 py-14 sm:px-6 lg:grid-cols-12 lg:py-20">
+          <div className="mx-auto grid max-w-7xl grid-cols-1 items-center gap-12 px-4 py-16 sm:px-6 lg:grid-cols-12 lg:py-24">
             <div className="space-y-6 lg:col-span-7">
-              <div className="inline-flex items-center gap-2 rounded border border-[#323c49] bg-[#10141a] px-2.5 py-1 font-mono-tech text-[11px] uppercase tracking-[0.12em] text-[#a9b0ba]">
-                <span className="h-1.5 w-1.5 rounded-sm bg-[#b94a55]" />
-                AUTONOMOUS AI SECURITY ANALYST
+              <div className="inline-flex items-center gap-2.5 font-mono-tech text-[11px] font-medium uppercase tracking-[0.18em] text-[#a9b0ba]">
+                <span className="h-1.5 w-1.5 bg-[#b94a55]" />
+                SECURAX
               </div>
 
-              <h1 className="text-3xl font-semibold tracking-tight text-[#edf0f4] sm:text-4xl lg:leading-[1.15]">
-                Central security infrastructure for live traffic, telemetry, and verified remediation.
+              <h1 className="text-4xl font-semibold tracking-tight text-[#edf0f4] sm:text-5xl lg:text-[52px] lg:leading-[1.08]">
+                INTELLIGENT SECURITY.
+                <br />
+                COMPLETE VISIBILITY.
+                <br />
+                <span className="text-[#a9b0ba]">CONFIDENT RESPONSE.</span>
               </h1>
 
-              <p className="max-w-2xl text-sm leading-relaxed text-[#a9b0ba] sm:text-[15px]">
-                SECURAX routes HTTP traffic through an inline reverse proxy, evaluates requests and
-                infrastructure logs against 80 versioned detection rules, investigates correlated
-                threats with an isolated AI analyst, and enforces reversible protections across
-                websites, APIs, databases, cloud workloads, and AI agents.
+              <p className="max-w-xl text-sm leading-relaxed text-[#a9b0ba] sm:text-base">
+                Protect your digital infrastructure with intelligent threat detection, contextual
+                security analysis, and controlled incident response.
               </p>
 
-              <div className="font-mono-tech text-xs tracking-[0.14em] text-[#edf0f4]">
-                DETECT. INVESTIGATE. PROTECT. REMEDIATE.
-              </div>
-
-              <div className="flex flex-wrap items-center gap-3 pt-1">
+              <div className="flex flex-wrap items-center gap-3 pt-2">
                 <Link
-                  href="/login?mode=register"
-                  className="inline-flex items-center gap-2 rounded border border-[#b94a55] bg-[#b94a55] px-4 py-2.5 text-xs font-medium text-white transition-colors hover:bg-[#702f39]"
+                  href="#product"
+                  className="inline-flex items-center gap-2 rounded border border-[#b94a55] bg-[#b94a55] px-5 py-2.5 text-xs font-medium tracking-wide text-white transition-colors hover:bg-[#8a3640]"
                 >
-                  Provision Organization
+                  Explore Platform
                   <ArrowRight className="h-3.5 w-3.5" />
                 </Link>
                 <Link
-                  href="/docs"
-                  className="inline-flex items-center gap-2 rounded border border-[#323c49] bg-[#10141a] px-4 py-2.5 text-xs font-medium text-[#edf0f4] transition-colors hover:bg-[#14171f]"
+                  href="/login?mode=register"
+                  className="inline-flex items-center gap-2 rounded border border-[#323c49] bg-[#10141a] px-5 py-2.5 text-xs font-medium tracking-wide text-[#edf0f4] transition-colors hover:bg-[#171c23]"
                 >
-                  API &amp; SDK Documentation
+                  Request Access
                 </Link>
               </div>
             </div>
 
+            {/* Engineered Platform Schematic */}
             <div className="lg:col-span-5">
-              <div className="rounded-lg border border-[#222a34] bg-[#0b0e12] p-6">
-                <div className="flex justify-center border-b border-[#222a34] pb-6">
-                  <SecuraxLogo size="hero" />
+              <div className="rounded border border-[#222a34] bg-[#0b0e12]">
+                <div className="flex items-center justify-between border-b border-[#222a34] px-5 py-3.5">
+                  <div className="flex items-center gap-2.5">
+                    <SecuraxEmblem size="sm" className="border border-[#222a34] bg-[#07090c] p-0.5" />
+                    <span className="font-mono-tech text-[11px] font-medium uppercase tracking-[0.14em] text-[#edf0f4]">
+                      Security Operations Model
+                    </span>
+                  </div>
+                  <span className="font-mono-tech text-[10px] uppercase tracking-wider text-[#737d8a]">
+                    Unified
+                  </span>
                 </div>
-                <dl className="mt-5 grid grid-cols-1 gap-3 text-xs sm:grid-cols-2">
-                  <div className="rounded border border-[#222a34] bg-[#10141a] p-3">
-                    <dt className="font-mono-tech text-[10px] uppercase tracking-wider text-[#737d8a]">
-                      Unified API
-                    </dt>
-                    <dd className="mt-1 font-mono-tech text-[#edf0f4]">/api/v1/*</dd>
+
+                <div className="p-5">
+                  <div className="space-y-2.5">
+                    {LIFECYCLE.map((item) => (
+                      <div
+                        key={item.phase}
+                        className="flex items-center justify-between rounded border border-[#222a34] bg-[#10141a] px-4 py-3"
+                      >
+                        <div className="flex items-center gap-3">
+                          <span className="font-mono-tech text-[11px] text-[#cf6670]">
+                            {item.code}
+                          </span>
+                          <span className="font-mono-tech text-xs font-medium tracking-[0.12em] text-[#edf0f4]">
+                            {item.phase}
+                          </span>
+                        </div>
+                        <span className="text-[11px] text-[#737d8a]">
+                          {item.phase === 'DETECT' && 'Continuous monitoring'}
+                          {item.phase === 'INVESTIGATE' && 'Signal correlation'}
+                          {item.phase === 'PROTECT' && 'Policy controls'}
+                          {item.phase === 'RESPOND' && 'Guided containment'}
+                        </span>
+                      </div>
+                    ))}
                   </div>
-                  <div className="rounded border border-[#222a34] bg-[#10141a] p-3">
-                    <dt className="font-mono-tech text-[10px] uppercase tracking-wider text-[#737d8a]">
-                      Inline Reverse Proxy
-                    </dt>
-                    <dd className="mt-1 font-mono-tech text-[#edf0f4]">/gateway/:projectSlug/*</dd>
+
+                  <div className="mt-5 border-t border-[#222a34] pt-4">
+                    <div className="mb-2.5 font-mono-tech text-[10px] uppercase tracking-[0.14em] text-[#737d8a]">
+                      Protected Environments
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {COVERED_SURFACES.map((surface) => (
+                        <span
+                          key={surface}
+                          className="rounded border border-[#222a34] bg-[#10141a] px-2.5 py-1 text-[11px] text-[#a9b0ba]"
+                        >
+                          {surface}
+                        </span>
+                      ))}
+                    </div>
                   </div>
-                  <div className="rounded border border-[#222a34] bg-[#10141a] p-3">
-                    <dt className="font-mono-tech text-[10px] uppercase tracking-wider text-[#737d8a]">
-                      Operating Modes
-                    </dt>
-                    <dd className="mt-1 font-mono-tech text-[#a9b0ba]">
-                      OBSERVE · ASSIST · AUTONOMOUS
-                    </dd>
-                  </div>
-                  <div className="rounded border border-[#222a34] bg-[#10141a] p-3">
-                    <dt className="font-mono-tech text-[10px] uppercase tracking-wider text-[#737d8a]">
-                      Traffic Decisions
-                    </dt>
-                    <dd className="mt-1 font-mono-tech text-[#a9b0ba]">
-                      ALLOW · BLOCK · THROTTLE · CHALLENGE
-                    </dd>
-                  </div>
-                </dl>
+                </div>
               </div>
             </div>
           </div>
         </section>
 
-        {/* 3. Visual Representation of Central Security API */}
-        <section id="architecture" className="border-b border-[#222a34] bg-[#07090c]">
-          <div className="mx-auto max-w-7xl px-4 py-14 sm:px-6">
-            <div className="mb-8 max-w-2xl">
-              <div className="font-mono-tech text-[11px] uppercase tracking-wider text-[#cf6670]">
-                Central Security API
+        {/* Product Overview */}
+        <section id="product" className="border-b border-[#222a34] bg-[#0b0e12]">
+          <div className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:py-20">
+            <div className="grid grid-cols-1 gap-10 lg:grid-cols-12 lg:items-end">
+              <div className="lg:col-span-7">
+                <div className="font-mono-tech text-[11px] uppercase tracking-[0.16em] text-[#cf6670]">
+                  Product Overview
+                </div>
+                <h2 className="mt-2.5 text-2xl font-semibold tracking-tight text-[#edf0f4] sm:text-3xl">
+                  One centralized platform across monitoring, investigation, and response.
+                </h2>
               </div>
-              <h2 className="mt-1.5 text-2xl font-semibold tracking-tight text-[#edf0f4]">
-                Dual-plane ingestion unified under one control plane
-              </h2>
-              <p className="mt-2 text-sm leading-relaxed text-[#a9b0ba]">
-                Every website, backend service, database audit stream, cloud account, CDN edge
-                node, and AI agent connects with a single scoped credential and optional HMAC
-                request signing.
-              </p>
+              <div className="lg:col-span-5">
+                <p className="text-sm leading-relaxed text-[#a9b0ba]">
+                  An intelligent security platform that helps organizations detect threats,
+                  investigate suspicious activity, protect digital infrastructure, and respond to
+                  security incidents—replacing fragmented alerts with clear operational context.
+                </p>
+              </div>
             </div>
 
-            <ArchitectureFlow />
-          </div>
-        </section>
-
-        {/* 4. How the Security API Works */}
-        <section className="border-b border-[#222a34] bg-[#0b0e12]">
-          <div className="mx-auto max-w-7xl px-4 py-14 sm:px-6">
-            <div className="mb-8 max-w-2xl">
-              <div className="font-mono-tech text-[11px] uppercase tracking-wider text-[#cf6670]">
-                Execution Pipeline
-              </div>
-              <h2 className="mt-1.5 text-2xl font-semibold tracking-tight text-[#edf0f4]">
-                How the security API processes requests and logs
-              </h2>
-            </div>
-
-            <div className="grid grid-cols-1 gap-px overflow-hidden rounded-lg border border-[#222a34] bg-[#222a34] md:grid-cols-2 lg:grid-cols-4">
-              {[
-                {
-                  num: '01',
-                  title: 'Authenticate & Normalize',
-                  desc: 'Validates X-Aegis-Key scopes, optional HMAC-SHA256 signatures with replay nonces, and normalizes HTTP and OTLP inputs.',
-                },
-                {
-                  num: '02',
-                  title: 'Inspect & Correlate',
-                  desc: 'De-obfuscates encoded payloads, runs 80 signature rules and 6 behavioral detectors, and correlates related signals over 15 minutes.',
-                },
-                {
-                  num: '03',
-                  title: 'Investigate & Patch',
-                  desc: 'Isolates untrusted payload text from LLM instructions, calculates posture impact, and builds concrete code/config patches.',
-                },
-                {
-                  num: '04',
-                  title: 'Enforce & Verify',
-                  desc: 'Applies ALLOW, BLOCK, THROTTLE, CHALLENGE, or REQUIRE_APPROVAL decisions and verifies fixes against subsequent clean logs.',
-                },
-              ].map((stage) => (
-                <div key={stage.num} className="bg-[#10141a] p-5">
-                  <div className="font-mono-tech text-xs font-semibold text-[#cf6670]">
-                    {stage.num}
+            <div className="mt-10 grid grid-cols-1 gap-px overflow-hidden rounded border border-[#222a34] bg-[#222a34] md:grid-cols-2 lg:grid-cols-4">
+              {LIFECYCLE.map((item) => (
+                <div key={item.code} className="bg-[#10141a] p-6">
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono-tech text-[11px] font-medium tracking-[0.14em] text-[#cf6670]">
+                      {item.phase}
+                    </span>
+                    <span className="font-mono-tech text-[11px] text-[#737d8a]">{item.code}</span>
                   </div>
-                  <h3 className="mt-2 text-sm font-semibold text-[#edf0f4]">{stage.title}</h3>
-                  <p className="mt-1.5 text-xs leading-relaxed text-[#a9b0ba]">{stage.desc}</p>
+                  <h3 className="mt-4 text-sm font-semibold text-[#edf0f4]">{item.title}</h3>
+                  <p className="mt-2 text-xs leading-relaxed text-[#a9b0ba]">
+                    {item.description}
+                  </p>
                 </div>
               ))}
             </div>
           </div>
         </section>
 
-        {/* 5. Active Request Inspection & Protection + 6. Passive Infrastructure & Log Monitoring */}
-        <section id="gateway" className="border-b border-[#222a34] bg-[#07090c]">
-          <div className="mx-auto grid max-w-7xl grid-cols-1 gap-8 px-4 py-14 sm:px-6 lg:grid-cols-2">
-            {/* 5. Active Request Inspection */}
-            <div className="rounded-lg border border-[#222a34] bg-[#10141a] p-6">
-              <div className="font-mono-tech text-[11px] uppercase tracking-wider text-[#cf6670]">
-                Active Inspection
+        {/* Capabilities (01 - 06) */}
+        <section id="capabilities" className="border-b border-[#222a34] bg-[#07090c]">
+          <div className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:py-20">
+            <div className="mb-10 max-w-2xl">
+              <div className="font-mono-tech text-[11px] uppercase tracking-[0.16em] text-[#cf6670]">
+                Capabilities
               </div>
-              <h2 className="mt-1.5 text-xl font-semibold text-[#edf0f4]">
-                Inline reverse proxy &amp; response hardening
+              <h2 className="mt-2.5 text-2xl font-semibold tracking-tight text-[#edf0f4] sm:text-3xl">
+                Six integrated modules designed for operational clarity
               </h2>
-              <p className="mt-2 text-xs leading-relaxed text-[#a9b0ba]">
-                Deploy in front of application origins via{' '}
-                <code className="font-mono-tech text-[#edf0f4]">/gateway/:projectSlug/*</code> or
-                invoke{' '}
-                <code className="font-mono-tech text-[#edf0f4]">POST /api/v1/gateway/inspect</code>{' '}
-                from application middleware.
-              </p>
-
-              <ul className="mt-5 space-y-2.5 text-xs text-[#d1d5db]">
-                {[
-                  'Returns deterministic ALLOW, BLOCK, THROTTLE, CHALLENGE, or REQUIRE_APPROVAL decisions.',
-                  'Strips 36 untrusted forwarding, override, middleware-bypass (CVE-2025-29927), and identity headers.',
-                  'Resolves client IPs right-to-left against configured trustedProxyCidrs and canonicalizes matrix/double-encoded paths.',
-                  'Injects HMAC-SHA256 signed X-Aegis-Context headers so upstreams verify proxy provenance.',
-                  'Inspects upstream responses (up to 2 MB) to redact leaked keys, JWTs, DB URIs, and credentials while applying virtual security header patches.',
-                ].map((item) => (
-                  <li key={item} className="flex items-start gap-2.5">
-                    <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#b94a55]" />
-                    <span>{item}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            {/* 6. Passive Infrastructure & Log Monitoring */}
-            <div id="telemetry" className="rounded-lg border border-[#222a34] bg-[#10141a] p-6">
-              <div className="font-mono-tech text-[11px] uppercase tracking-wider text-[#cf6670]">
-                Passive Monitoring &amp; Scanner
-              </div>
-              <h2 className="mt-1.5 text-xl font-semibold text-[#edf0f4]">
-                Continuous telemetry, OTLP &amp; SSRF-guarded scans
-              </h2>
-              <p className="mt-2 text-xs leading-relaxed text-[#a9b0ba]">
-                Forward logs from databases, auth services, cloud accounts, and AI runtimes via{' '}
-                <code className="font-mono-tech text-[#edf0f4]">POST /api/v1/telemetry/ingest</code>{' '}
-                or <code className="font-mono-tech text-[#edf0f4]">/api/v1/telemetry/otlp</code>.
-              </p>
-
-              <ul className="mt-5 space-y-2.5 text-xs text-[#d1d5db]">
-                {[
-                  'Accepts normalized security event batches (up to 500 records) and OpenTelemetry OTLP/JSON spans and log records.',
-                  'Runs scheduled or on-demand SSRF-guarded probes checking HTTP security headers, server banners, permissive CORS, and X-Forwarded-Host reflection.',
-                  'Checks common accidental exposures (/.env, /.git/config, /actuator/env, /debug/pprof, /swagger.json) without fabricating unreachable findings.',
-                  'Audits registered database, cloud, Kubernetes, and AI agent asset metadata for TLS, public access, IMDSv1, and wildcard IAM risks.',
-                  'Maintains tenant-isolated audit logs, incident timelines, and real-time posture history.',
-                ].map((item) => (
-                  <li key={item} className="flex items-start gap-2.5">
-                    <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#b94a55]" />
-                    <span>{item}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          </div>
-        </section>
-
-        {/* 7. Security Detection Capabilities */}
-        <section id="capabilities" className="border-b border-[#222a34] bg-[#0b0e12]">
-          <div className="mx-auto max-w-7xl px-4 py-14 sm:px-6">
-            <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
-              <div className="max-w-2xl">
-                <div className="font-mono-tech text-[11px] uppercase tracking-wider text-[#cf6670]">
-                  Detection Coverage
-                </div>
-                <h2 className="mt-1.5 text-2xl font-semibold tracking-tight text-[#edf0f4]">
-                  80 versioned rules across seven infrastructure planes
-                </h2>
-                <p className="mt-2 text-sm text-[#a9b0ba]">
-                  Combined with 6 behavioral anomaly detectors and 4 multi-event kill-chain
-                  correlation rules mapped to OWASP and MITRE standards.
-                </p>
-              </div>
-              <div className="font-mono-tech text-xs text-[#737d8a]">
-                Rule Library v2026.12.2 · <code className="text-[#a9b0ba]">GET /api/v1/detection/rules</code>
-              </div>
-            </div>
-
-            <div className="overflow-x-auto rounded-lg border border-[#222a34] bg-[#10141a]">
-              <table className="w-full min-w-[680px] text-left text-xs">
-                <thead className="border-b border-[#222a34] bg-[#171c23] font-mono-tech text-[10px] uppercase tracking-wider text-[#737d8a]">
-                  <tr>
-                    <th className="px-4 py-3">Security Plane</th>
-                    <th className="px-4 py-3 text-right">Rules</th>
-                    <th className="px-4 py-3">Framework Alignment</th>
-                    <th className="px-4 py-3">Primary Threat Vectors</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#1a2028]">
-                  {DETECTION_MATRIX.map((row) => (
-                    <tr key={row.domain} className="hover:bg-[#171c23]/60">
-                      <td className="px-4 py-3 font-medium text-[#edf0f4]">{row.domain}</td>
-                      <td className="px-4 py-3 text-right font-mono-tech font-medium text-[#cf6670] tabular-nums">
-                        {row.rules}
-                      </td>
-                      <td className="px-4 py-3 font-mono-tech text-[11px] text-[#a9b0ba]">
-                        {row.standards}
-                      </td>
-                      <td className="px-4 py-3 text-[#d1d5db]">{row.focus}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </section>
-
-        {/* 8. Investigation and Remediation Workflow */}
-        <section id="workflow" className="border-b border-[#222a34] bg-[#07090c]">
-          <div className="mx-auto max-w-7xl px-4 py-14 sm:px-6">
-            <div className="mb-8 max-w-2xl">
-              <div className="font-mono-tech text-[11px] uppercase tracking-wider text-[#cf6670]">
-                Investigation &amp; Remediation
-              </div>
-              <h2 className="mt-1.5 text-2xl font-semibold tracking-tight text-[#edf0f4]">
-                Evidence-grounded investigation with explicit approval and rollback
-              </h2>
-              <p className="mt-2 text-sm text-[#a9b0ba]">
-                Automated containment runs strictly within tenant operating policies. Every
-                virtual patch, restriction, and score change is recorded in an immutable ledger.
+              <p className="mt-2.5 text-sm leading-relaxed text-[#a9b0ba]">
+                Connect your existing infrastructure to centralized security monitoring,
+                contextual investigation, and policy-based controls without exposing sensitive
+                operational complexity to end users.
               </p>
             </div>
 
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-              {WORKFLOW_STEPS.map((item) => (
-                <div
-                  key={item.step}
-                  className="rounded-lg border border-[#222a34] bg-[#10141a] p-5"
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="font-mono-tech text-xs font-semibold text-[#cf6670]">
-                      STEP {item.step}
-                    </span>
-                  </div>
-                  <h3 className="mt-2 text-sm font-semibold text-[#edf0f4]">{item.title}</h3>
-                  <p className="mt-1.5 text-xs leading-relaxed text-[#a9b0ba]">{item.detail}</p>
-                </div>
-              ))}
-            </div>
-
-            {/* Operating Modes Table */}
-            <div className="mt-8 overflow-x-auto rounded-lg border border-[#222a34] bg-[#10141a]">
-              <table className="w-full min-w-[600px] text-left text-xs">
-                <thead className="border-b border-[#222a34] bg-[#171c23] font-mono-tech text-[10px] uppercase tracking-wider text-[#737d8a]">
-                  <tr>
-                    <th className="px-4 py-3">Operating Mode</th>
-                    <th className="px-4 py-3">Gateway Decision Handling</th>
-                    <th className="px-4 py-3">Remediation Execution</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#1a2028]">
-                  <tr>
-                    <td className="px-4 py-3 font-mono-tech font-medium text-[#edf0f4]">OBSERVE</td>
-                    <td className="px-4 py-3 text-[#a9b0ba]">
-                      Records detections and simulated decisions without blocking live requests.
-                    </td>
-                    <td className="px-4 py-3 text-[#a9b0ba]">
-                      Generates investigation, score impact, and remediation proposals only.
-                    </td>
-                  </tr>
-                  <tr>
-                    <td className="px-4 py-3 font-mono-tech font-medium text-[#d4a872]">ASSIST</td>
-                    <td className="px-4 py-3 text-[#a9b0ba]">
-                      Enforces critical inline blocks and active restrictions while protecting legitimate traffic.
-                    </td>
-                    <td className="px-4 py-3 text-[#a9b0ba]">
-                      Queues reversible containment actions and patches for operator approval.
-                    </td>
-                  </tr>
-                  <tr>
-                    <td className="px-4 py-3 font-mono-tech font-medium text-[#8cbca3]">AUTONOMOUS</td>
-                    <td className="px-4 py-3 text-[#a9b0ba]">
-                      Enforces policy decisions inline and applies virtual security header/CORS patches.
-                    </td>
-                    <td className="px-4 py-3 text-[#a9b0ba]">
-                      Executes authorized reversible containment with one-click rollback and emergency lockdown.
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
+              {CAPABILITIES.map((cap) => {
+                const Icon = cap.icon;
+                return (
+                  <article
+                    key={cap.id}
+                    className="flex flex-col rounded border border-[#222a34] bg-[#10141a] p-6 transition-colors hover:border-[#323c49]"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="font-mono-tech text-[11px] font-medium tracking-[0.12em] text-[#cf6670]">
+                        {cap.id}
+                      </span>
+                      <Icon className="h-4 w-4 text-[#737d8a]" aria-hidden="true" />
+                    </div>
+                    <h3 className="mt-4 text-base font-semibold text-[#edf0f4]">{cap.title}</h3>
+                    <p className="mt-1 text-xs font-medium text-[#d1d5db]">{cap.summary}</p>
+                    <p className="mt-3 text-xs leading-relaxed text-[#a9b0ba]">{cap.detail}</p>
+                    <ul className="mt-5 space-y-2 border-t border-[#222a34] pt-4 text-xs text-[#a9b0ba]">
+                      {cap.outcomes.map((outcome) => (
+                        <li key={outcome} className="flex items-start gap-2">
+                          <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#72a58b]" />
+                          <span>{outcome}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </article>
+                );
+              })}
             </div>
           </div>
         </section>
 
-        {/* 9. Integrations and Developer Experience */}
-        <section id="integrations" className="bg-[#0b0e12]">
-          <div className="mx-auto max-w-7xl px-4 py-14 sm:px-6">
-            <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
-              <div className="max-w-2xl">
-                <div className="font-mono-tech text-[11px] uppercase tracking-wider text-[#cf6670]">
-                  Developer Experience
-                </div>
-                <h2 className="mt-1.5 text-2xl font-semibold tracking-tight text-[#edf0f4]">
-                  SDKs, BYOK AI engines, and verified delivery adapters
-                </h2>
-                <p className="mt-2 text-sm text-[#a9b0ba]">
-                  Works out of the box with deterministic local analysis. External LLM and alerting
-                  adapters activate automatically once valid credentials are configured.
-                </p>
+        {/* Solutions */}
+        <section id="solutions" className="border-b border-[#222a34] bg-[#0b0e12]">
+          <div className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:py-20">
+            <div className="mb-10 max-w-2xl">
+              <div className="font-mono-tech text-[11px] uppercase tracking-[0.16em] text-[#cf6670]">
+                Solutions
               </div>
-              <Link
-                href="/docs"
-                className="inline-flex items-center gap-1.5 rounded border border-[#323c49] bg-[#10141a] px-3.5 py-2 text-xs font-medium text-[#edf0f4] hover:bg-[#14171f]"
-              >
-                View Integration Examples
-                <ArrowRight className="h-3.5 w-3.5" />
-              </Link>
+              <h2 className="mt-2.5 text-2xl font-semibold tracking-tight text-[#edf0f4] sm:text-3xl">
+                Built for teams protecting modern digital infrastructure
+              </h2>
             </div>
 
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-              <div className="rounded-lg border border-[#222a34] bg-[#10141a] p-5">
-                <div className="font-mono-tech text-[11px] uppercase tracking-wider text-[#737d8a]">
-                  Application SDKs &amp; Proxy
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              {SOLUTIONS.map((sol) => (
+                <div
+                  key={sol.audience}
+                  className="rounded border border-[#222a34] bg-[#10141a] p-6"
+                >
+                  <div className="font-mono-tech text-[11px] uppercase tracking-[0.12em] text-[#737d8a]">
+                    {sol.audience}
+                  </div>
+                  <h3 className="mt-2 text-lg font-semibold text-[#edf0f4]">{sol.title}</h3>
+                  <p className="mt-2 text-xs leading-relaxed text-[#a9b0ba]">{sol.description}</p>
+                  <ul className="mt-4 space-y-2 text-xs text-[#d1d5db]">
+                    {sol.highlights.map((h) => (
+                      <li key={h} className="flex items-start gap-2">
+                        <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#b94a55]" />
+                        <span>{h}</span>
+                      </li>
+                    ))}
+                  </ul>
                 </div>
-                <h3 className="mt-1.5 text-sm font-semibold text-[#edf0f4]">
-                  TypeScript, Python, NGINX &amp; OTLP
-                </h3>
-                <p className="mt-2 text-xs leading-relaxed text-[#a9b0ba]">
-                  Drop-in <code className="font-mono-tech text-[#edf0f4]">@aegis/sdk</code>{' '}
-                  Express middleware and AI tool guard,{' '}
-                  <code className="font-mono-tech text-[#edf0f4]">aegis_sdk.py</code>, NGINX
-                  reverse proxy config, and OpenTelemetry OTLP/JSON collector ingestion.
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* Security & Governance */}
+        <section id="security" className="border-b border-[#222a34] bg-[#07090c]">
+          <div className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:py-20">
+            <div className="grid grid-cols-1 gap-10 lg:grid-cols-12">
+              <div className="space-y-4 lg:col-span-5">
+                <div className="inline-flex items-center gap-2 font-mono-tech text-[11px] uppercase tracking-[0.16em] text-[#cf6670]">
+                  <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                  Security &amp; Governance
+                </div>
+                <h2 className="text-2xl font-semibold tracking-tight text-[#edf0f4] sm:text-3xl">
+                  Designed for controlled, transparent security operations
+                </h2>
+                <p className="text-sm leading-relaxed text-[#a9b0ba]">
+                  Effective security requires accountability. SECURAX emphasizes strict tenant
+                  isolation, customer-defined response policies, verifiable findings, and clear
+                  boundaries between public product guidance and restricted technical operations.
                 </p>
+                <div className="pt-2">
+                  <Link
+                    href="/docs#security-privacy"
+                    className="inline-flex items-center gap-1.5 text-xs font-medium text-[#edf0f4] underline decoration-[#323c49] underline-offset-4 hover:decoration-[#b94a55]"
+                  >
+                    Review security and privacy overview
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </Link>
+                </div>
               </div>
 
-              <div className="rounded-lg border border-[#222a34] bg-[#10141a] p-5">
-                <div className="font-mono-tech text-[11px] uppercase tracking-wider text-[#737d8a]">
-                  Universal AI Engine (BYOK)
-                </div>
-                <h3 className="mt-1.5 text-sm font-semibold text-[#edf0f4]">
-                  AES-256-GCM Encrypted LLM Keys
-                </h3>
-                <p className="mt-2 text-xs leading-relaxed text-[#a9b0ba]">
-                  Supports OpenAI, Anthropic Claude, Google Gemini, Groq, OpenRouter, DeepSeek,
-                  xAI, Mistral, Cohere, Ollama, and custom OpenAI-compatible endpoints—with
-                  automatic local fallback.
-                </p>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:col-span-7">
+                {GOVERNANCE_PILLARS.map((pillar) => (
+                  <div
+                    key={pillar.title}
+                    className="rounded border border-[#222a34] bg-[#10141a] p-5"
+                  >
+                    <h3 className="text-sm font-semibold text-[#edf0f4]">{pillar.title}</h3>
+                    <p className="mt-2 text-xs leading-relaxed text-[#a9b0ba]">{pillar.detail}</p>
+                  </div>
+                ))}
               </div>
+            </div>
+          </div>
+        </section>
 
-              <div className="rounded-lg border border-[#222a34] bg-[#10141a] p-5">
-                <div className="font-mono-tech text-[11px] uppercase tracking-wider text-[#737d8a]">
-                  Reports &amp; Escalations
-                </div>
-                <h3 className="mt-1.5 text-sm font-semibold text-[#edf0f4]">
-                  Workbooks, Sheets &amp; Alerts
-                </h3>
-                <p className="mt-2 text-xs leading-relaxed text-[#a9b0ba]">
-                  Multi-sheet Excel (<code className="font-mono-tech text-[#edf0f4]">.xlsx</code>),
-                  CWE-1236-safe CSV, Markdown, JSON, Google Sheets API v4, Resend/SMTP Email,
-                  WhatsApp Cloud, Twilio SMS, Slack, Teams, and HMAC-signed Webhooks.
-                </p>
+        {/* Bottom CTA */}
+        <section className="bg-[#0b0e12]">
+          <div className="mx-auto flex max-w-7xl flex-col items-start justify-between gap-6 px-4 py-14 sm:px-6 md:flex-row md:items-center">
+            <div className="max-w-xl">
+              <div className="font-mono-tech text-[11px] uppercase tracking-[0.16em] text-[#737d8a]">
+                DETECT. INVESTIGATE. PROTECT. RESPOND.
               </div>
+              <h2 className="mt-2 text-2xl font-semibold tracking-tight text-[#edf0f4]">
+                Bring clarity to your organization&apos;s security operations.
+              </h2>
+              <p className="mt-2 text-xs leading-relaxed text-[#a9b0ba]">
+                Create an isolated workspace to configure monitoring, review posture assessments,
+                and access onboarding documentation tailored to your environment.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <Link
+                href="/docs"
+                className="inline-flex items-center gap-2 rounded border border-[#323c49] bg-[#10141a] px-4 py-2.5 text-xs font-medium text-[#edf0f4] transition-colors hover:bg-[#171c23]"
+              >
+                Read Documentation
+              </Link>
+              <Link
+                href="/login?mode=register"
+                className="inline-flex items-center gap-2 rounded border border-[#b94a55] bg-[#b94a55] px-5 py-2.5 text-xs font-medium text-white transition-colors hover:bg-[#8a3640]"
+              >
+                Get Started
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
             </div>
           </div>
         </section>

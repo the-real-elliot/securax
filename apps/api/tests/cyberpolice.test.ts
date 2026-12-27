@@ -110,7 +110,7 @@ describe('CyberPolice 24/7 Runtime Exception Guard & Zero-Approval Auto-Ban', ()
       remoteAddress: attackerIp,
     });
     expect(bannedFollowup.statusCode).toBe(403);
-    expect(bannedFollowup.json().error).toContain('CyberPolice');
+    expect(bannedFollowup.json().error).toContain('security policy');
 
     // 6. 24/7 Watchdog sweep detects burst attackers (>= 3 blocked gateway hits in 5m) and auto-bans them
     const burstIp = '198.51.100.99';
@@ -146,5 +146,27 @@ describe('CyberPolice 24/7 Runtime Exception Guard & Zero-Approval Auto-Ban', ()
     expect(statusRes.json().watchdogActive).toBe(true);
     expect(statusRes.json().totalRuntimeExceptionsCaught).toBeGreaterThanOrEqual(7);
     expect(statusRes.json().totalAutoBans).toBeGreaterThanOrEqual(2);
+
+    // 7. Restricted internal documentation & operational endpoints require server-side auth
+    const unauthDocs = await app.inject({ method: 'GET', url: '/api/v1/docs/internal' });
+    expect(unauthDocs.statusCode).toBe(401);
+
+    const authDocs = await app.inject({
+      method: 'GET',
+      url: '/api/v1/docs/internal',
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(authDocs.statusCode).toBe(200);
+    expect(authDocs.json().docs.length).toBeGreaterThanOrEqual(2);
+
+    const unauthRules = await app.inject({ method: 'GET', url: '/api/v1/detection/rules' });
+    expect(unauthRules.statusCode).toBe(401);
+
+    const tenantPlatform = await app.inject({
+      method: 'GET',
+      url: '/api/v1/platform/overview',
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(tenantPlatform.statusCode).toBe(403);
   });
 });

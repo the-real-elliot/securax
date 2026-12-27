@@ -20,6 +20,7 @@ import {
 } from '@aegis/shared';
 import type { AegisServices } from '../app.js';
 import { generateId, hashPassword, slugify } from '../lib/crypto.js';
+import { getInternalDocs } from '../services/internal-docs.js';
 import { securityEventBus } from '../lib/events-bus.js';
 import { isAllowedFrontendOrigin } from '../lib/origin.js';
 import { validateOutboundUrl } from '../lib/ssrf.js';
@@ -989,6 +990,12 @@ export function registerCustomerRoutes(app: FastifyInstance, services: AegisServ
   app.get('/api/v1/audit-logs/verify', async (req) => {
     const ctx = await auth.authenticateRequest(req);
     return audit.verifyChain(ctx.orgId!);
+  });
+
+  // --- RESTRICTED INTERNAL DOCUMENTATION (Authenticated Only) ---
+  app.get('/api/v1/docs/internal', async (req) => {
+    await auth.authenticateRequest(req, { allowPlatformOwner: true, requireOrg: false });
+    return { docs: getInternalDocs() };
   });
 
   // --- REAL-TIME SSE STREAM ---

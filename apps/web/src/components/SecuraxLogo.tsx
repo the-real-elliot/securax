@@ -19,7 +19,7 @@ export function SecuraxLogo({
   return (
     <img
       src="/brand/securax-full.png"
-      alt="SECURAX — Autonomous AI Security Analyst"
+      alt="SECURAX — Intelligent Security Platform"
       width={910}
       height={380}
       className={`block shrink-0 select-none object-contain ${heightClass} ${className}`}
@@ -64,7 +64,7 @@ export function SecuraxCompactBrand({
             SECURAX
           </div>
           <div className="truncate font-mono-tech text-[10px] tracking-[0.06em] text-[#a9b0ba]">
-            {subtitle ?? 'AUTONOMOUS AI SECURITY ANALYST'}
+            {subtitle ?? 'INTELLIGENT SECURITY PLATFORM'}
           </div>
         </div>
       )}

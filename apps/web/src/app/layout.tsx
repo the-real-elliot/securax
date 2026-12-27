@@ -17,9 +17,9 @@ const jetbrainsMono = IBM_Plex_Mono({
 });
 
 export const metadata: Metadata = {
-  title: 'SECURAX — Autonomous AI Security Analyst',
+  title: 'SECURAX — Intelligent Security Platform',
   description:
-    'Autonomous AI Security Infrastructure API: inline HTTP reverse proxy, multi-domain detection engine, 24/7 SSRF-guarded vulnerability scanner, virtual patching, and verified remediation.',
+    'An intelligent security platform that helps organizations detect threats, investigate suspicious activity, protect digital infrastructure, and respond to security incidents.',
   icons: {
     icon: '/brand/securax-icon.png',
   },

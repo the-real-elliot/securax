@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Check, Copy, Key, Pencil, Plus, RefreshCw, Save, Server, Trash2, Users, X } from 'lucide-react';
+import { Check, Copy, Key, Lock, Pencil, Plus, RefreshCw, Save, Server, Trash2, Users, X } from 'lucide-react';
 import { AiProviderKeysPanel } from '@/components/AiProviderKeysPanel';
 import { apiFetch } from '@/lib/api';
 import { copyText } from '@/lib/clipboard';
@@ -44,6 +44,10 @@ export function InfrastructurePanel({
   const [memberName, setMemberName] = useState('');
   const [memberRole, setMemberRole] = useState('analyst');
   const [memberPassword, setMemberPassword] = useState('');
+  const [internalDocs, setInternalDocs] = useState<
+    Array<{ id: string; title: string; summary: string; markdown: string }> | null
+  >(null);
+  const [docsBusy, setDocsBusy] = useState(false);
 
   async function addProject(e: React.FormEvent) {
     e.preventDefault();
@@ -713,6 +717,82 @@ export function InfrastructurePanel({
 
       {/* BYOK AI Provider Keys */}
       <AiProviderKeysPanel mode="organization" onChanged={onRefresh} />
+
+      {/* Restricted Technical Integration Reference (Server-Authenticated) */}
+      <div className="rounded-lg border border-[#222a34] bg-[#10141a] p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2 font-mono-tech text-xs font-semibold uppercase tracking-wider text-[#edf0f4]">
+              <Lock className="h-4 w-4 text-[#b94a55]" />
+              Technical Integration Reference (Restricted)
+            </div>
+            <p className="mt-1 text-xs text-[#a9b0ba]">
+              Served only to authenticated workspace operators. Not published on public pages.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={docsBusy}
+            onClick={async () => {
+              if (internalDocs) {
+                setInternalDocs(null);
+                return;
+              }
+              setDocsBusy(true);
+              setError(null);
+              try {
+                const res = await apiFetch<{
+                  docs: Array<{ id: string; title: string; summary: string; markdown: string }>;
+                }>('/api/v1/docs/internal');
+                setInternalDocs(res.docs);
+              } catch (err) {
+                setError((err as Error).message);
+              } finally {
+                setDocsBusy(false);
+              }
+            }}
+            className="rounded border border-[#323c49] bg-[#171c23] px-3 py-1.5 text-xs font-medium text-[#edf0f4] hover:border-[#b94a55]/50 disabled:opacity-50"
+          >
+            {docsBusy ? 'Loading...' : internalDocs ? 'Hide Reference' : 'Load Integration Docs'}
+          </button>
+        </div>
+
+        {internalDocs && (
+          <div className="mt-4 space-y-4 border-t border-[#222a34] pt-4">
+            {internalDocs.map((doc) => (
+              <div key={doc.id} className="rounded border border-[#222a34] bg-[#0b0e12] p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-semibold text-[#edf0f4]">{doc.title}</div>
+                    <div className="text-[11px] text-[#737d8a]">{doc.summary}</div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const ok = await copyText(doc.markdown);
+                      if (ok) {
+                        setCopiedKeyField(doc.id);
+                        setTimeout(() => setCopiedKeyField(null), 1600);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1 rounded border border-[#323c49] bg-[#171c23] px-2 py-1 font-mono-tech text-[10px] text-[#d1d5db]"
+                  >
+                    {copiedKeyField === doc.id ? (
+                      <Check className="h-3 w-3 text-[#8cbca3]" />
+                    ) : (
+                      <Copy className="h-3 w-3" />
+                    )}
+                    {copiedKeyField === doc.id ? 'Copied' : 'Copy'}
+                  </button>
+                </div>
+                <pre className="mt-3 max-h-96 overflow-auto rounded border border-[#222a34] bg-[#07090c] p-3 font-mono-tech text-[11px] leading-relaxed text-[#d1d5db]">
+                  {doc.markdown}
+                </pre>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
