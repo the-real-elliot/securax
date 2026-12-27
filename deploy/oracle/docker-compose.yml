@@ -1,0 +1,102 @@
+services:
+  timescaledb:
+    image: timescale/timescaledb:latest-pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: securax
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in deploy/oracle/.env}
+      POSTGRES_DB: securax
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U securax -d securax"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    volumes:
+      - timescaledb_data:/var/lib/postgresql/data
+    networks:
+      - internal
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    networks:
+      - internal
+
+  aegis-api:
+    build:
+      context: ../..
+      dockerfile: deploy/Dockerfile.api
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      PORT: "4000"
+      HOST: "0.0.0.0"
+      DATABASE_URL: postgresql://securax:${POSTGRES_PASSWORD}@timescaledb:5432/securax
+      REDIS_URL: redis://redis:6379
+      AEGIS_COOKIE_SECURE: "true"
+      AEGIS_ALLOW_LOCAL_UPSTREAMS: "false"
+      AEGIS_ALLOW_LAN_ORIGINS: "false"
+      AEGIS_FRONTEND_URL: https://${SECURAX_DOMAIN}
+      AEGIS_ALLOWED_ORIGINS: https://${SECURAX_DOMAIN}
+      AEGIS_TRUSTED_PROXY_IPS: 127.0.0.1,::1,172.16.0.0/12
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:4000/health | grep -q ok || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+    depends_on:
+      timescaledb:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    networks:
+      - internal
+
+  aegis-web:
+    build:
+      context: ../..
+      dockerfile: deploy/Dockerfile.web
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      HOSTNAME: "0.0.0.0"
+    depends_on:
+      aegis-api:
+        condition: service_healthy
+    networks:
+      - internal
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      SECURAX_DOMAIN: ${SECURAX_DOMAIN:?Set SECURAX_DOMAIN in deploy/oracle/.env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - aegis-api
+      - aegis-web
+    networks:
+      - internal
+
+volumes:
+  timescaledb_data:
+  redis_data:
+  caddy_data:
+  caddy_config:
+
+networks:
+  internal:
+    driver: bridge
